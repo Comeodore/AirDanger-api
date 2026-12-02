@@ -1027,6 +1027,27 @@ async def test_talk_of_the_remaining_stock_is_not_a_launch():
     assert ctx.push.sent == ["Пішли Іскандери з Брянска !!!", "спуск 2-4 ракет!"]
 
 
+async def test_a_night_named_ahead_is_a_forecast_warning_that_opens_no_window():
+    for text in (
+        "Ця ніч, балістика, США.",
+        "Цю ніч — балістика.",
+        "Наступна ніч — циркони.",
+        "У ніч на суботу балістика.",
+        "Завтра балістика, ГУР.",
+    ):
+        ctx = make_ctx(push_warnings=True)
+        await ctx.handle_message(ROCKETS, text, T0)
+        assert [p[2] for p in ctx.db.pushes] == ["warning"], text
+        await ctx.handle_message(NEBO, "Підлітає до нас", T0 + timedelta(minutes=4))
+        assert ctx.push.sent == [text], text
+
+
+async def test_a_live_call_on_a_named_night_stays_a_siren():
+    ctx = make_ctx()
+    await ctx.handle_message(ROCKETS, "Ця ніч гаряча, балістика летить на Київ", T0)
+    assert [p[2] for p in ctx.db.pushes] == ["inbound"]
+
+
 async def test_a_forecast_for_tonight_is_still_a_warning():
     ctx = make_ctx(push_warnings=True)
     text = "На цю ніч також діє підвищена загроза по балістиці та Цирконах"

@@ -287,7 +287,13 @@ INBOUND_MARKERS = [
     r"\b\d+\s*(?:балістик|циркон|кинджал|іскандер)\w*",
     r"\b\d+\s*[-–]?\s*\d*\s*ракет\w*",
 ]
-FORECAST_MARKERS = [
+NIGHT_MARKERS = [
+    r"\b(?:ця|цю|цієї|цій|сьогоднішн\w+|наступн\w+|найближч\w+)\s+(?:ніч|ночі)\b",
+    r"\b(?:у|в)\s+ніч\s+на\b",
+    r"\bуночі\b",
+    r"\bзавтра\b",
+]
+FORECAST_MARKERS = NIGHT_MARKERS + [
     r"\bпротягом ночі\b",
     r"\bвночі\b",
     r"\bна (?:цю )?ніч\b",
@@ -298,7 +304,7 @@ FORECAST_MARKERS = [
     r"\bпам'ятати\b",
     r"\bпопередженн\w+",
 ]
-WARNING_MARKERS = [
+WARNING_MARKERS = NIGHT_MARKERS + [
     r"\bзагроз\w+",
     r"\bзліт\w*\b",
     r"\bможуть\b",
