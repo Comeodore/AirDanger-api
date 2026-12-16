@@ -358,6 +358,44 @@ SECTOR_ELSEWHERE = [
 ]
 
 
+INTEL_WARNING = [
+    r"\b(?:сша|гур|гру)\b",
+    r"\bрозвідк\w*",
+    r"\bрозвідспільнот\w*",
+    r"\bамерикан\w*",
+    r"\bпопередженн\w*",
+    r"\b\d+\s*годин\w*",
+    r"\bпідготовк\w*\s+до\s+(?:за)?пуск\w*",
+    r"\bочіку\w+[^\n]{0,40}\b(?:удар|залп|атак|обстріл|активн)\w*",
+    r"\b(?:удар|залп|атак|обстріл)\w*[^\n]{0,40}\bочіку\w+",
+    r"\bготу(?:є|ють)\s+(?:\w+\s+){0,2}(?:удар|атак|обстріл)\w*",
+]
+
+
+INTEL_VETO = [
+    r"\bвідсутн\w+",
+    r"\bне\s+було\b",
+    r"\bвичерпа\w*",
+    r"\bпопереджені\b",
+    r"\bзастосовано\b",
+    r"\b(?:ви|від)стріл\w*\s+(?:всі|усі)\b",
+    r"\bзірва\w+",
+    r"\bпублікува\w+",
+    r"\bминулого\s+разу\b",
+    r"\bзнят\w+",
+    r"\bвідбій\b",
+]
+
+
+INTEL_LIVE = [
+    r"\bна\s+київ\b",
+    r"\bлет(?:ить|ять)\b",
+    r"\bспуск\w*",
+    r"\bкурсом\b",
+    r"\bвих(?:ід|оди)\b",
+]
+
+
 @dataclass(frozen=True)
 class DetectedThreat:
     type: str
@@ -410,6 +448,9 @@ class DangerService:
         self._sector_kyiv_group = matcher.compile_patterns(SECTOR_KYIV_GROUP)
         self._sector_north = matcher.compile_patterns(SECTOR_NORTH)
         self._sector_elsewhere = matcher.compile_patterns(SECTOR_ELSEWHERE)
+        self._intel = matcher.compile_patterns(INTEL_WARNING)
+        self._intel_veto = matcher.compile_patterns(INTEL_VETO)
+        self._intel_live = matcher.compile_patterns(INTEL_LIVE)
         self._profile_veto: dict[str, list] = {}
 
     def is_all_clear(self, text: str) -> bool:
@@ -498,6 +539,16 @@ class DangerService:
             or self._matcher.match_first(self._sector_elsewhere, text)
         )
 
+    def intel_warning(self, text: str) -> bool:
+        """An early warning (US/GUR window, launch preparation, intel forecast)."""
+        if not self._matcher.match_first(self._intel, text):
+            return False
+        if self._matcher.match_first(self._intel_veto, text):
+            return False
+        if self._matcher.match_first(self._intel_live, text):
+            return False
+        return not geo.elsewhere_target(text)
+
     def is_forecast(self, text: str, severity: str) -> bool:
         return severity == "warning" and bool(
             self._matcher.match_first(self._forecast_markers, text)
@@ -548,6 +599,11 @@ class DangerService:
     def evaluate(
         self, text: str, profile: ChannelProfile = DEFAULT_PROFILE,
     ) -> Evaluation:
+        if profile.intel_warnings and self.intel_warning(text):
+            return Evaluation(
+                detection=DetectedThreat(type="ballistic", text=text, severity="warning"),
+                forecast=True,
+            )
         if self._matcher.match_first(self._safety, text):
             if geo.elsewhere_target(text):
                 return Evaluation()

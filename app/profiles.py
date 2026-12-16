@@ -23,6 +23,7 @@ class ChannelProfile:
     siren_needs_kyiv: bool = False
     sector_warnings: bool = False
     trim_warning_push: bool = False
+    intel_warnings: bool = False
     extra_veto: tuple[str, ...] = field(default_factory=tuple)
 
 
@@ -86,7 +87,7 @@ PROFILES = {
         sector_warnings=True,
         missile_is_ballistic=True,
     ),
-    "rocketskyiv": ChannelProfile(name="rocketskyiv"),
+    "rocketskyiv": ChannelProfile(name="rocketskyiv", intel_warnings=True),
 }
 
 DEFAULT_PROFILE = ChannelProfile(name="default")

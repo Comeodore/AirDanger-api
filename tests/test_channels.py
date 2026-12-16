@@ -1054,3 +1054,67 @@ async def test_a_forecast_for_tonight_is_still_a_warning():
     await ctx.handle_message(NEBO, text, T0)
     assert ctx.push.sent == [text]
     assert ctx.db.pushes[0][2] == "warning"
+
+
+ROCKETS_INTEL_WARNINGS = (
+    "48 США балістика.",
+    "48 годин США балістика.",
+    "48 годин США.",
+    "24 США.",
+    "72 години ГУР.",
+    "48 годин(ГУР)\n72 години(США)\n\nБалістика + калібри.",
+    "ГУР попереджає про удар цієї ночі.",
+    "Ця ніч, балістика, США.",
+    "Чергові 48 годин зранку отримали від США. \n\n"
+    "Ризик обстрілу американці відмітили як дуже високий.",
+    "Останні 24 години спливають в цю ніч.",
+    "‼️ Відмічена підготовка до запуску ракет з Брянської та Курської областей.",
+    "⏱ За інформацією розвідки, активність балістичних установок ми очікуємо після ~01:30.",
+    "‼️Увага, протягом ночі очікуються масовані удари по столиці.",
+    "Вітаю, працюємо штатно. \n\nВорог готує масований удар по всій території України, "
+    "в планах ворога застосування щонайменше 15 балістичних ракет по нашому регіону.",
+    "Розвідспільнота США попереджає про масований обстріл ЗОКРЕМА Київського регіону "
+    "у наступні 72 години.",
+)
+
+
+ROCKETS_NOT_A_WARNING = (
+    "✅ Попередження про будь які атаки відсутні станом на цей вечір.",
+    "Думаю… тепер попередження себе вичерпало.",
+    "Ви все чуєте, ви були попереджені. \n\nБʼють по передмістю Києва.",
+    "Масованої супер-пупер атаки не було.",
+    "Ворог вистрілив всі Циркони з попередження, лишається лише орієнтовно "
+    "12 Іскандерів у запасі в Брянську.",
+    "❗️Надійшло попередження на найближчі 48 годин. \n\n"
+    "Під загрозу підпадають Полтавщина і Кривий Ріг.",
+)
+
+
+async def test_rocketskyiv_intel_warnings_are_forecast_warnings():
+    for text in ROCKETS_INTEL_WARNINGS:
+        ctx = make_ctx(push_warnings=True)
+        await ctx.handle_message(ROCKETS, text, T0)
+        assert ctx.push.sent == [text], text
+        assert [p[2] for p in ctx.db.pushes] == ["warning"], text
+        await ctx.handle_message(ROCKETS, "Київ", T0 + timedelta(minutes=2))
+        assert len(ctx.push.sent) == 1, text
+
+
+async def test_rocketskyiv_intel_warnings_stay_quiet_when_warnings_are_off():
+    ctx = make_ctx(push_warnings=False)
+    await ctx.handle_message(ROCKETS, "48 США балістика.", T0)
+    assert ctx.push.sent == []
+
+
+async def test_rocketskyiv_intel_news_that_is_not_a_warning_stays_silent():
+    for text in ROCKETS_NOT_A_WARNING:
+        ctx = make_ctx(push_warnings=True)
+        await ctx.handle_message(ROCKETS, text, T0)
+        assert ctx.push.sent == [], text
+
+
+async def test_a_rocketskyiv_live_call_is_still_a_siren():
+    for text in ("Балістика на Київ/передмістя.", "Циркони на Трипілля/ТеЦ-5."):
+        ctx = make_ctx()
+        await ctx.handle_message(ROCKETS, text, T0)
+        assert [p[2] for p in ctx.db.pushes] == ["inbound"], text
