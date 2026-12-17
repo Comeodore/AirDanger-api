@@ -327,7 +327,11 @@ def dispatch() -> None:
             p.mkdir(exist_ok=True)
             run(["chown", "-R", f"{AGENT}:{AGENT}", str(p)])
         log(f"{rid}: starting a Claude Code session")
-        rc = subprocess.run(["runuser", "-u", AGENT, "--", "timeout", "--kill-after=1m", SESSION_TIMEOUT,
+        # Root writes every request; a long backfill may carry its own limit.
+        limit = req.get("timeout", SESSION_TIMEOUT)
+        if not re.match(r"^[1-9][0-9]{0,2}m$", limit):
+            limit = SESSION_TIMEOUT
+        rc = subprocess.run(["runuser", "-u", AGENT, "--", "timeout", "--kill-after=1m", limit,
                              "/usr/local/lib/airdanger-review/run-request", rid]).returncode
         log(f"{rid}: session ended (exit {rc})")
         if rid not in load_state().get("reported", {}):
