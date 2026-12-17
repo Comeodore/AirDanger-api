@@ -1,0 +1,19 @@
+[Unit]
+Description=Run AirDanger review requests with Claude Code
+Requires=airdanger-review-firewall.service
+After=airdanger-review-firewall.service docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/lib/airdanger-review/review_ops.py dispatch
+TimeoutStartSec=8h
+MemoryMax=4G
+CPUQuota=200%
+TasksMax=512
+PrivateTmp=yes
+InaccessiblePaths=-/opt/monitoring/secrets -/srv -/mnt -/media -/home/sambauser -/home/claude/ContentDownloaderBot
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes

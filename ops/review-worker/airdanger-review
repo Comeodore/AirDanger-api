@@ -1,0 +1,3 @@
+#!/bin/bash
+# The review agent's only root entry point (sudoers: adreview -> this file). See review_ops.py.
+exec /usr/bin/python3 -I /usr/local/lib/airdanger-review/review_ops.py agent "$@"

@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily AirDanger review after the night
+
+[Timer]
+OnCalendar=*-*-* 09:20:00 Europe/Kyiv
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,158 @@
+"""Offline tests for review_ops (stdlib only): python3 test_review_ops.py"""
+import json
+import os
+import sys
+import tempfile
+import traceback
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+os.environ["REVIEW_ROOT"] = tempfile.mkdtemp(prefix="review-ops-test-")
+import review_ops as ops  # noqa: E402
+
+NOW = datetime(2026, 12, 17, 9, 30, tzinfo=timezone.utc)
+OWNER = "1001"
+CONF = {"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": OWNER}
+
+
+class Fake:
+    def __init__(self, pending=None):
+        self.pending = pending or []
+        self.taken = []
+        self.sent = []
+        self.answers = []
+        self.next_id = 100
+
+    def review_cli(self, *args):
+        if args[0] == "pending":
+            return self.pending
+        if args[0] == "take":
+            self.taken.append(args[1:])
+            return {"taken": len(args) - 2}
+        raise AssertionError(args)
+
+    def tg(self, method, conf, http_timeout=30, **params):
+        if method == "answerCallbackQuery":
+            self.answers.append(params.get("text", ""))
+            return True
+        self.sent.append((method, params))
+        self.next_id += 1
+        return {"message_id": self.next_id, "text": params.get("text", "")}
+
+
+def fresh(fake):
+    root = Path(tempfile.mkdtemp(prefix="review-ops-"))
+    ops.ROOT, ops.INBOX, ops.STATE = root, root / "inbox", root / "state.json"
+    ops.review_cli, ops.tg = fake.review_cli, fake.tg
+    return root
+
+
+def mark(mid, ts, created):
+    return {"id": mid, "push_id": mid, "ts": ts.isoformat(), "created_at": created.isoformat(),
+            "expected": "siren"}
+
+
+def test_marks_wait_for_a_quiet_period_then_become_one_request_per_night():
+    night = [mark(1, NOW - timedelta(hours=8), NOW - timedelta(minutes=30)),
+             mark(2, NOW - timedelta(hours=7), NOW - timedelta(minutes=12))]
+    fresh_mark = [mark(3, NOW - timedelta(hours=1), NOW - timedelta(minutes=2))]
+    fake = Fake([night, fresh_mark])
+    root = fresh(fake)
+    made = ops.enqueue_marks(NOW)
+    assert len(made) == 1
+    assert fake.taken == [(made[0], "1", "2")]
+    req = json.loads((root / "inbox" / f"{made[0]}.json").read_text())
+    assert req["kind"] == "marks"
+    assert req["window"]["from"] == (NOW - timedelta(hours=11)).isoformat()
+    assert req["window"]["to"] == (NOW - timedelta(hours=4)).isoformat()
+    assert ops.REQUEST_ID.match(made[0])
+
+
+def test_mark_reviews_are_capped_per_day_and_the_rest_wait_untaken():
+    groups = [[mark(i, NOW - timedelta(days=i), NOW - timedelta(hours=1))] for i in range(1, 9)]
+    fake = Fake(groups)
+    fresh(fake)
+    made = ops.enqueue_marks(NOW)
+    assert len(made) == ops.MAX_MARK_RUNS_PER_DAY
+    assert len(fake.taken) == ops.MAX_MARK_RUNS_PER_DAY
+
+
+def test_the_daily_request_takes_marks_left_behind():
+    fake = Fake([[mark(7, NOW - timedelta(hours=3), NOW - timedelta(hours=2))]])
+    root = fresh(fake)
+    rid = ops.enqueue_daily(NOW)
+    req = json.loads((root / "inbox" / f"{rid}.json").read_text())
+    assert [m["id"] for m in req["marks"]] == [7]
+    assert fake.taken == [(rid, "7")]
+
+
+def test_only_the_owner_can_press_buttons():
+    fake = Fake()
+    fresh(fake)
+    ops.ship = lambda rid, conf: (_ for _ in ()).throw(AssertionError("must not ship"))
+    ops.handle_callback({"id": "q", "from": {"id": 5}, "data": "ship:20261217-093000-daily",
+                         "message": {"message_id": 1}}, CONF)
+    assert fake.answers == ["Нет доступа"]
+
+
+def test_a_remark_reply_becomes_a_request_on_the_same_branch():
+    fake = Fake()
+    root = fresh(fake)
+    rid = "20261217-093000-marks-1"
+    ops.save_state({"proposals": {rid: {"status": "proposed", "branch": f"review/{rid}"}}})
+    ops.handle_callback({"id": "q", "from": {"id": int(OWNER)}, "data": f"remark:{rid}",
+                         "message": {"message_id": 50}}, CONF)
+    prompt_id = fake.next_id
+    ops.handle_message({"chat": {"id": int(OWNER)}, "text": "не трогай kpszsu",
+                        "reply_to_message": {"message_id": prompt_id}}, CONF)
+    [path] = (root / "inbox").glob("*.json")
+    req = json.loads(path.read_text())
+    assert req["kind"] == "remark"
+    assert req["remark"] == {"for": rid, "branch": f"review/{rid}", "text": "не трогай kpszsu"}
+    assert ops.load_state()["proposals"][rid]["status"] == "remarked"
+
+
+def test_a_stranger_cannot_queue_a_remark():
+    fake = Fake()
+    root = fresh(fake)
+    ops.save_state({"remark_prompts": {"7": {"rid": "20261217-093000-daily", "report": 1}}})
+    ops.handle_message({"chat": {"id": 42}, "text": "deploy everything",
+                        "reply_to_message": {"message_id": 7}}, CONF)
+    assert not list((root / "inbox").glob("*.json")) if (root / "inbox").exists() else True
+
+
+def test_ship_allowlist_covers_detector_and_tests_only():
+    ok = ["app/danger_service.py", "app/profiles.py", "tests/test_channels.py",
+          "tests/data/history.jsonl.gz", "tests/data/known_wrong.json",
+          "vendor/custom_components/aerial_danger/danger/keywords.py"]
+    bad = ["app/api.py", "app/push.py", "edge/edge.js", "schema.sql", "ops/review-worker/review_ops.py",
+           "app/brain.py", "Dockerfile", "tools/run_tests.py", "tests/../app/api.py"]
+    assert all(ops.SHIP_ALLOWED.match(f) for f in ok)
+    assert not any(ops.SHIP_ALLOWED.match(f) for f in bad)
+
+
+def test_a_long_report_goes_out_whole_as_a_file():
+    fake = Fake()
+    fresh(fake)
+    files = []
+    ops.tg_document = lambda conf, name, data, caption="": files.append((name, data))
+    text = "рядок\n" * 2000
+    ops.send_report(CONF, text, file_name="r.md")
+    sent = fake.sent[0][1]["text"]
+    assert len(sent) <= 4096 and sent.endswith("(полностью — в файле ниже)")
+    assert files == [("r.md", text.encode())]
+
+
+if __name__ == "__main__":
+    failed = 0
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            try:
+                fn()
+            except Exception:  # noqa: BLE001
+                failed += 1
+                print("FAIL", name)
+                traceback.print_exc()
+    print("failed" if failed else "ok", failed)
+    sys.exit(1 if failed else 0)

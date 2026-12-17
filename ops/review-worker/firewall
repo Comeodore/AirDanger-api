@@ -1,0 +1,15 @@
+#!/bin/bash
+# Network for the adreview user: the internet only. No home LAN, no Docker networks,
+# no local services (the API, Postgres and Loki are reached through sudo airdanger-review).
+set -euo pipefail
+for ipt in iptables ip6tables; do
+  $ipt -N AIRDANGER_REVIEW 2>/dev/null || $ipt -F AIRDANGER_REVIEW
+  $ipt -C OUTPUT -m owner --uid-owner adreview -j AIRDANGER_REVIEW 2>/dev/null \
+    || $ipt -I OUTPUT 1 -m owner --uid-owner adreview -j AIRDANGER_REVIEW
+done
+for net in 127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10; do
+  iptables -A AIRDANGER_REVIEW -d "$net" -j REJECT
+done
+for net in ::1/128 fc00::/7 fe80::/10; do
+  ip6tables -A AIRDANGER_REVIEW -d "$net" -j REJECT
+done

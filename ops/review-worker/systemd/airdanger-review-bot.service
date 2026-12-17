@@ -1,0 +1,12 @@
+[Unit]
+Description=AirDanger review Telegram bot (Выложить / Замечание / Откатить)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/lib/airdanger-review/review_ops.py bot
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

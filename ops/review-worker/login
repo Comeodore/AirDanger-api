@@ -1,0 +1,20 @@
+#!/bin/bash
+# Gives the review agent a Claude login: the contentdl worker's token if it has one
+# (same subscription), otherwise a token pasted at the hidden prompt (claude setup-token).
+set -euo pipefail
+DIR=/home/adreview/.config/claude-worker
+install -d -o adreview -g adreview -m 700 "$DIR"
+if [ "${1:-}" != "--paste" ] && [ -s /home/claude/.config/claude-worker/env ]; then
+  install -o adreview -g adreview -m 600 /home/claude/.config/claude-worker/env "$DIR/env"
+else
+  read -rsp "Claude token (sk-ant-oat01-…): " token; echo
+  [[ "$token" =~ ^sk-ant-oat01-[A-Za-z0-9_-]{80,}$ ]] || { echo "doesn't look like a token" >&2; exit 1; }
+  umask 077; printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$token" > "$DIR/env"; chown adreview:adreview "$DIR/env"
+fi
+if ( set -a; . "$DIR/env"; set +a; cd /home/adreview && runuser -u adreview -- env HOME=/home/adreview \
+     CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN" timeout 120 /home/adreview/.local/bin/claude \
+     -p "Reply with the single word OK" --model claude-opus-5-5 ) | grep -q OK; then
+  echo "Done: the review agent is logged in."
+else
+  echo "Claude didn't accept the token." >&2; exit 1
+fi

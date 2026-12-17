@@ -1,0 +1,12 @@
+[Unit]
+Description=Firewall for the AirDanger review agent user (internet only)
+After=network-pre.target
+Before=airdanger-review.path
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/airdanger-review/firewall
+
+[Install]
+WantedBy=multi-user.target
