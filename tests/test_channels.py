@@ -966,6 +966,28 @@ async def test_kpszsu_missile_is_dropped_while_cruise_leads():
     assert ctx.push.sent == []
 
 
+async def test_kpszsu_missile_is_dropped_after_kh22_kh32():
+    for source, mention, text in (
+        (ROCKETS, "2-4 ракети Х-22 на Наливайківку.", "🚀Ракета курсом на Київщину"),
+        (ROCKETS, "X-22 повз Білорусь на Наливайківку.", "🚀Ракети на Київщину з півночі!"),
+        (KPSZSU, "🚀Загроза застосування ракет Х-22/32 із літаків Ту-22М3 з північного напрямку",
+         "🚀Ще ракета на Київщину"),
+        (WAR, "❗️ 2х Х-32 повз Чернігів далі на Київське водосховище",
+         "🚀Ракети через Чернігівщину на Київщину!"),
+    ):
+        ctx = make_ctx(push_warnings=True)
+        await ctx.handle_message(source, mention, T0)
+        await ctx.handle_message(KPSZSU, text, T0 + timedelta(seconds=60))
+        assert ctx.push.sent == [], (mention, text)
+
+
+async def test_kpszsu_ballistic_still_pushes_after_kh22():
+    ctx = make_ctx(push_warnings=True)
+    await ctx.handle_message(ROCKETS, "2-4 ракети Х-22 на Наливайківку.", T0)
+    await ctx.handle_message(KPSZSU, "🚀Балістика на Київ!", T0 + timedelta(seconds=60))
+    assert ctx.push.sent == ["🚀Балістика на Київ!"]
+
+
 async def test_cruise_missiles_never_push():
     ctx = make_ctx(push_warnings=True)
     await ctx.handle_message(ROCKETS, "Увага! Йдуть Іскандери крилаті схоже. До 5 штук!", T0)
