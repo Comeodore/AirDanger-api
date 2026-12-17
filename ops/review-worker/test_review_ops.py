@@ -104,7 +104,7 @@ def test_a_remark_reply_becomes_a_request_on_the_same_branch():
     ops.handle_callback({"id": "q", "from": {"id": int(OWNER)}, "data": f"remark:{rid}",
                          "message": {"message_id": 50}}, CONF)
     prompt_id = fake.next_id
-    ops.handle_message({"chat": {"id": int(OWNER)}, "text": "не трогай kpszsu",
+    ops.handle_message({"message_id": 51, "chat": {"id": int(OWNER)}, "text": "не трогай kpszsu",
                         "reply_to_message": {"message_id": prompt_id}}, CONF)
     [path] = (root / "inbox").glob("*.json")
     req = json.loads(path.read_text())
@@ -113,11 +113,61 @@ def test_a_remark_reply_becomes_a_request_on_the_same_branch():
     assert ops.load_state()["proposals"][rid]["status"] == "remarked"
 
 
+def _remarks(root):
+    return [json.loads(p.read_text())["remark"] for p in sorted((root / "inbox").glob("*.json"))]
+
+
+def test_a_second_reply_to_a_used_prompt_goes_to_the_newest_proposal_on_the_branch():
+    fake = Fake()
+    root = fresh(fake)
+    branch = "review/20261217-202848-backfill"
+    ops.save_state({
+        "remark_prompts": {"60": {"rid": "20261217-205000-remark", "report": 9}},
+        "reported": {"20261217-205000-remark": 9, "20261217-205838-remark": 12},
+        "proposals": {
+            "20261217-205000-remark": {"status": "superseded", "branch": branch, "message_id": 9},
+            "20261217-205838-remark": {"status": "proposed", "branch": branch, "message_id": 12},
+        },
+    })
+    ops.handle_message({"message_id": 70, "chat": {"id": int(OWNER)}, "text": "только kpszsu",
+                        "reply_to_message": {"message_id": 60}}, CONF)
+    assert _remarks(root) == [{"for": "20261217-205838-remark", "branch": branch,
+                               "text": "только kpszsu"}]
+    state = ops.load_state()
+    assert state["proposals"]["20261217-205838-remark"]["status"] == "remarked"
+    assert "60" in state["remark_prompts"]
+    edits = [p for m, p in fake.sent if m == "editMessageText"]
+    assert edits and edits[-1]["message_id"] == 12
+    assert fake.sent[-1][0] == "sendMessage" and fake.sent[-1][1]["reply_to_message_id"] == 70
+
+
+def test_a_reply_to_the_report_itself_is_a_remark():
+    fake = Fake()
+    root = fresh(fake)
+    rid = "20261218-062000-daily"
+    ops.save_state({"reported": {rid: 15}})
+    ops.handle_message({"message_id": 71, "chat": {"id": int(OWNER)}, "text": "а что с 03:10?",
+                        "reply_to_message": {"message_id": 15}}, CONF)
+    assert _remarks(root) == [{"for": rid, "branch": None, "text": "а что с 03:10?"}]
+
+
+def test_a_message_the_bot_cannot_place_gets_an_answer_not_silence():
+    fake = Fake()
+    root = fresh(fake)
+    ops.save_state({})
+    ops.handle_message({"message_id": 72, "chat": {"id": int(OWNER)}, "text": "привет"}, CONF)
+    ops.handle_message({"message_id": 73, "chat": {"id": int(OWNER)}, "voice": {},
+                        "reply_to_message": {"message_id": 5}}, CONF)
+    assert not (root / "inbox").exists() or not list((root / "inbox").glob("*.json"))
+    answers = [p["text"] for m, p in fake.sent if m == "sendMessage"]
+    assert answers == [ops.HOW_TO_REMARK, "Пока понимаю только текст."]
+
+
 def test_a_stranger_cannot_queue_a_remark():
     fake = Fake()
     root = fresh(fake)
     ops.save_state({"remark_prompts": {"7": {"rid": "20261217-093000-daily", "report": 1}}})
-    ops.handle_message({"chat": {"id": 42}, "text": "deploy everything",
+    ops.handle_message({"message_id": 52, "chat": {"id": 42}, "text": "deploy everything",
                         "reply_to_message": {"message_id": 7}}, CONF)
     assert not list((root / "inbox").glob("*.json")) if (root / "inbox").exists() else True
 
