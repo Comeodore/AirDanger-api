@@ -11,11 +11,13 @@ TOKEN = "ab" * 32
 class RecordingDB:
     def __init__(self) -> None:
         self.upserts: list[tuple] = []
+        self.reviewers: list[bool] = []
 
     async def upsert_device(self, token, warnings=None, sound=None, la_start_token=None,
                             la_update_token=None, critical=None, critical_volume=None,
-                            model=None, ios_version=None):
+                            model=None, ios_version=None, reviewer=False):
         self.upserts.append((token, model, ios_version))
+        self.reviewers.append(reviewer)
 
     async def tokens(self):
         return [{"token": TOKEN}]
@@ -34,10 +36,10 @@ def make_app() -> tuple[FastAPI, RecordingDB]:
     return app, db
 
 
-async def post(app: FastAPI, body: dict) -> httpx.Response:
+async def post(app: FastAPI, body: dict, headers: dict | None = None) -> httpx.Response:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        return await client.post("/devices", json=body)
+        return await client.post("/devices", json=body, headers=headers)
 
 
 async def test_registration_stores_the_model_and_ios_version():
@@ -66,3 +68,10 @@ async def test_control_characters_never_reach_the_log_or_the_table():
                                 "ios_version": "\x1b[31m"})
     assert response.status_code == 200
     assert db.upserts == [(TOKEN, "iPhone17,1fake line", "[31m")]
+
+
+async def test_a_registration_from_apple_networks_is_a_reviewer():
+    app, db = make_app()
+    for ip in ("139.178.131.20", "17.58.1.1", "2a01:4f8::1", "91.200.1.1", "not-an-ip"):
+        assert (await post(app, {"token": TOKEN}, {"cf-connecting-ip": ip})).status_code == 200
+    assert db.reviewers == [True, True, False, False, False]

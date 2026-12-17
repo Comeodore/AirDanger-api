@@ -215,3 +215,13 @@ async def test_review_queue_takes_marks_and_records_a_verdict(db):
         assert row["review_verdict"] == "nothing"
         await run(conn, "set", [str(push_id), "right"])
     assert (await db.recent_pushes(1))[0]["review_verdict"] is None
+
+
+async def test_review_devices_get_no_pushes_and_cannot_mark_until_they_come_back(db):
+    await db.upsert_device("aa" * 32)
+    await db.upsert_device("bb" * 32, model="iPhone17,1", reviewer=True)
+    push_id = await _one_push(db)
+    assert [d["token"] for d in await db.tokens()] == ["aa" * 32]
+    assert await db.add_feedback(push_id, "bb" * 32, "siren") == "unknown device"
+    await db.upsert_device("bb" * 32)
+    assert sorted(d["token"] for d in await db.tokens()) == ["aa" * 32, "bb" * 32]

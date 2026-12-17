@@ -19,6 +19,11 @@ ALTER TABLE devices ADD COLUMN IF NOT EXISTS model TEXT;
 
 ALTER TABLE devices ADD COLUMN IF NOT EXISTS ios_version TEXT;
 
+-- Registered from Apple's networks: App Review / TestFlight review devices. Kept so
+-- their prefs calls work, but they get no pushes and can't mark the feed. Set by the
+-- latest registration, so a real device that once came through Apple recovers.
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS reviewer BOOLEAN NOT NULL DEFAULT false;
+
 CREATE TABLE IF NOT EXISTS pushes (
     id        BIGSERIAL PRIMARY KEY,
     channel   TEXT NOT NULL,

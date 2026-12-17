@@ -1,4 +1,5 @@
 import hmac
+import ipaddress
 import logging
 import time
 from datetime import datetime
@@ -52,6 +53,22 @@ class DeviceRegistration(BaseModel):
             return None
         return "".join(ch for ch in value if ch.isprintable()).strip() or None
 
+# App Review / TestFlight review devices register from Apple's own networks (seen:
+# 139.178.128.0/17, AS714, on every build sent to Beta App Review).
+APPLE_NETS = (ipaddress.ip_network("17.0.0.0/8"), ipaddress.ip_network("139.178.128.0/17"))
+
+
+def from_apple(request: Request) -> bool:
+    """Cloudflare puts the client's address in CF-Connecting-IP (the API is only
+    reachable through the tunnel from outside; LAN callers aren't Apple)."""
+    raw = request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "")
+    try:
+        address = ipaddress.ip_address(raw.strip())
+    except ValueError:
+        return False
+    return any(address in net for net in APPLE_NETS)
+
+
 @router.post("/devices", dependencies=[Depends(check_api_key)])
 async def register_device(body: DeviceRegistration, request: Request) -> dict:
     ctx = _ctx(request)
@@ -62,13 +79,16 @@ async def register_device(body: DeviceRegistration, request: Request) -> dict:
         logger.warning("device registration rejected %s…, APNs does not accept this token",
                        token[:8])
         raise HTTPException(status_code=400, detail="unknown device token")
+    reviewer = from_apple(request)
     await ctx.db.upsert_device(
         token, body.warnings, body.sound,
         _lower(body.la_start_token), _lower(body.la_update_token),
         body.critical, body.critical_volume, body.model, body.ios_version,
+        reviewer=reviewer,
     )
-    logger.info("device registered %s… critical=%s model=%s ios=%s (%d total)",
+    logger.info("device registered %s… critical=%s model=%s ios=%s%s (%d total)",
                 token[:8], body.critical, body.model, body.ios_version,
+                " reviewer (Apple network, no pushes)" if reviewer else "",
                 len(await ctx.db.tokens()))
     return {"ok": True}
 
