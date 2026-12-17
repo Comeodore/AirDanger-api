@@ -268,5 +268,14 @@
   "got": "s",
   "why": "found in the 2026-12-08 history review",
   "x": "🚀Балістична ракета зі сходу Київщини на Черкащину"
+ },
+ {
+  "c": "kpszsu",
+  "i": 103858,
+  "t": "2026-12-10T18:47:40+00:00",
+  "want": "s",
+  "got": "n",
+  "why": "shelter call to Kyiv 30 s after 'Балістика курсом на Київ.'; the detector stays silent, as on the earlier 'Київ терміново в укриття' posts",
+  "x": "Київ, перебувайте в укриттях!"
  }
 ]
