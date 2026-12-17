@@ -8,3 +8,4 @@ __pycache__/
 *.pem
 edge/node_modules/
 edge/dist/
+.review/
