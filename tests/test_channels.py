@@ -995,11 +995,19 @@ async def test_kpszsu_missile_ignores_kh22_kh32_named_by_other_channels():
 
 
 async def test_kpszsu_ballistic_still_pushes_after_kh22():
-    ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(
-        KPSZSU, "✈ Ту-22М3 на пускових рубежах! Висока вірогідність пусків ракет Х-22/32!", T0)
-    await ctx.handle_message(KPSZSU, "🚀Балістика на Київ!", T0 + timedelta(seconds=60))
-    assert ctx.push.sent == ["🚀Балістика на Київ!"]
+    # Only untyped missile posts are muted: a post naming ballistic still pushes,
+    # a ballistic threat still warns.
+    for text, severity in (
+        ("🚀Балістика на Київ!", "inbound"),
+        ("☄️ Загроза застосування балістичного озброєння з півночі.", "warning"),
+    ):
+        ctx = make_ctx(push_warnings=True)
+        await ctx.handle_message(
+            KPSZSU, "✈ Ту-22М3 на пускових рубежах! Висока вірогідність пусків ракет Х-22/32!",
+            T0)
+        await ctx.handle_message(KPSZSU, text, T0 + timedelta(seconds=60))
+        assert ctx.push.sent == [text], text
+        assert ctx.db.pushes[0][2] == severity, text
 
 
 async def test_cruise_missiles_never_push():
