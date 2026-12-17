@@ -68,6 +68,10 @@ CRUISE_WORDS = [
     r"\bкалібр\w*",
     r"\bх-?101\b",
     r"\bх-?55\w*",
+]
+
+
+KH22_WORDS = [
     r"\b[хx]-?(?:22|32)\b",
 ]
 
@@ -430,6 +434,7 @@ class DangerService:
         self._missile_on_kyiv = matcher.compile_patterns(MISSILE_ON_KYIV)
         self._cruise_words = matcher.compile_patterns(CRUISE_WORDS)
         self._cruise_group = matcher.compile_patterns(CRUISE_GROUP)
+        self._kh22 = matcher.compile_patterns(KH22_WORDS)
         self._fast = matcher.compile_patterns(FAST_WORDS)
         self._cruise_route = matcher.compile_patterns(CRUISE_ROUTE)
         self._our_sky = matcher.compile_patterns(OUR_SKY)
@@ -494,12 +499,16 @@ class DangerService:
             return "inbound"
         return "warning"
 
-    def is_cruise(self, text: str) -> bool:
+    def is_cruise(self, text: str, profile: ChannelProfile) -> bool:
         if self._matcher.match_first(self._fast, text):
             return False
         if not (
             self._matcher.match_first(self._cruise_words, text)
             or self._matcher.match_first(self._cruise_group, text)
+            or (
+                profile.kh22_is_cruise
+                and self._matcher.match_first(self._kh22, text)
+            )
         ):
             return False
         return not geo.elsewhere_target(text)

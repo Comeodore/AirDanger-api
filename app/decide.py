@@ -45,7 +45,7 @@ def decide(
     marked_other = evaluation.other_weapon
     if marked_other:
         sky.mark_other(ts)
-    marked_cruise = danger.is_cruise(text)
+    marked_cruise = danger.is_cruise(text, profile)
     if marked_cruise:
         sky.mark_cruise(ts)
     marks = {"marked_other": marked_other, "marked_cruise": marked_cruise}

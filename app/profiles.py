@@ -24,6 +24,7 @@ class ChannelProfile:
     sector_warnings: bool = False
     trim_warning_push: bool = False
     intel_warnings: bool = False
+    kh22_is_cruise: bool = False
     extra_veto: tuple[str, ...] = field(default_factory=tuple)
 
 
@@ -86,6 +87,7 @@ PROFILES = {
         siren_needs_kyiv=True,
         sector_warnings=True,
         missile_is_ballistic=True,
+        kh22_is_cruise=True,
     ),
     "rocketskyiv": ChannelProfile(name="rocketskyiv", intel_warnings=True),
 }
