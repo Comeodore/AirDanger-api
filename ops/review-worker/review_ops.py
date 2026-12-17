@@ -691,31 +691,68 @@ def handle_callback(cq: dict, conf: dict) -> None:
             set_status(conf, msg_id, "✖️ Закрыто без выкладки.")
 
 
+HOW_TO_REMARK = ("Не понял, к какому разбору это. Ответь (reply) на отчёт или на «✍️ Замечание…», "
+                 "или нажми «✍️ Замечание» под отчётом.")
+
+
+def remark_target(state: dict, reply_to: str) -> tuple[str | None, int | None]:
+    """The review a reply is about: a remark prompt (reusable) or a report message itself."""
+    prompt = state.get("remark_prompts", {}).get(reply_to)
+    if prompt:
+        return prompt["rid"], prompt["report"]
+    for rid, message_id in state.get("reported", {}).items():
+        if str(message_id) == reply_to:
+            return rid, message_id
+    return None, None
+
+
+def newest_on_branch(state: dict, rid: str) -> str:
+    """A superseded proposal stands for the newest one on its branch (request ids sort by time)."""
+    proposals = state.get("proposals", {})
+    prop = proposals.get(rid)
+    if not prop or prop["status"] != "superseded":
+        return rid
+    newer = sorted(r for r, p in proposals.items() if p.get("branch") == prop["branch"] and r > rid)
+    return newer[-1] if newer else rid
+
+
 def handle_message(msg: dict, conf: dict) -> None:
     owner = str(conf["TELEGRAM_CHAT_ID"])
     if str(msg.get("chat", {}).get("id")) != owner:
         return
     reply_to = str((msg.get("reply_to_message") or {}).get("message_id", ""))
+
+    def answer(text: str) -> None:
+        tg("sendMessage", conf, chat_id=owner, text=text, reply_to_message_id=msg["message_id"])
+
     if not msg.get("text"):
+        answer("Пока понимаю только текст.")
         return
 
-    def take_prompt(state):
-        prompt = state.get("remark_prompts", {}).pop(reply_to, None)
-        if not prompt:
-            return None, None
-        prop = state.get("proposals", {}).get(prompt["rid"])
-        if prop and prop["status"] == "proposed":
-            prop["status"] = "remarked"
-        return prompt, (prop["branch"] if prop and prop["status"] == "remarked" else None)
+    def take(state):
+        rid, report = remark_target(state, reply_to)
+        if not rid:
+            return None
+        rid = newest_on_branch(state, rid)
+        prop = state.get("proposals", {}).get(rid)
+        branch = None
+        if prop:
+            report = prop.get("message_id", report)
+            if prop["status"] in ("proposed", "remarked"):
+                prop["status"] = "remarked"
+                branch = prop["branch"]
+        return rid, report, branch
 
-    prompt, branch = edit_state(take_prompt)
-    if not prompt:
+    taken = edit_state(take)
+    if not taken:
+        answer(HOW_TO_REMARK)
         return
-    rid = prompt["rid"]
+    rid, report, branch = taken
     new = new_request_id("remark")
     write_request({"id": new, "kind": "remark", "created_at": datetime.now(timezone.utc).isoformat(),
                    "remark": {"for": rid, "branch": branch, "text": msg["text"][:4000]}})
-    set_status(conf, prompt["report"], f"✍️ Замечание передано агенту ({new}).")
+    set_status(conf, report, f"✍️ Замечание передано агенту ({new}).")
+    answer(f"✍️ Принял, передал агенту ({new}) к разбору {rid}.")
 
 
 def bot() -> None:
