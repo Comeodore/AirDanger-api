@@ -34,3 +34,30 @@ ALTER TABLE pushes ADD COLUMN IF NOT EXISTS pushed BOOLEAN NOT NULL DEFAULT true
 CREATE INDEX IF NOT EXISTS idx_pushes_ts ON pushes (ts DESC);
 
 CREATE INDEX IF NOT EXISTS idx_pushes_ts_id ON pushes (ts DESC, id DESC);
+
+ALTER TABLE pushes ADD COLUMN IF NOT EXISTS msg_id BIGINT;
+
+-- What a review settled this decision should have been (nothing / warning / siren /
+-- clear) when it differs from what went out; written by the review worker, never by
+-- the detector. NULL = not reviewed, or reviewed and found right.
+ALTER TABLE pushes ADD COLUMN IF NOT EXISTS review_verdict TEXT;
+
+ALTER TABLE pushes ADD COLUMN IF NOT EXISTS review_note TEXT;
+
+ALTER TABLE pushes ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+
+-- "Wrong" marks from the feed, one per device and decision. token is not a foreign
+-- key: device rows go away on APNs Unregistered, the mark should stay. request is the
+-- review request that took the mark (NULL = waiting).
+CREATE TABLE IF NOT EXISTS feedback (
+    id          BIGSERIAL PRIMARY KEY,
+    push_id     BIGINT NOT NULL REFERENCES pushes(id) ON DELETE CASCADE,
+    token       TEXT NOT NULL,
+    expected    TEXT NOT NULL,
+    model       TEXT,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    request     TEXT,
+    UNIQUE (push_id, token)
+);
+
+CREATE INDEX IF NOT EXISTS idx_feedback_waiting ON feedback (created_at) WHERE request IS NULL;

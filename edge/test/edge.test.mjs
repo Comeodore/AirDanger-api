@@ -337,6 +337,15 @@ test("the feed queue is bounded while home is down and drains oldest first", asy
   assert.equal(net.reports[4].decisions.at(-1).text, "1004");
 });
 
+test("a feed report carries the Telegram message id when it is known", async () => {
+  const { poller } = await baselined({ devices: [MINE] });
+  const r = { outcome: "alert", type: "ballistic", severity: "inbound", text: "x", ts: new Date().toISOString() };
+  await poller.queueReport("kpszsu", r, 1, 102189);
+  await poller.queueReport("kpszsu", r, 1);
+  assert.equal(poller.reports.at(-2).msg_id, 102189);
+  assert.equal("msg_id" in poller.reports.at(-1), false);
+});
+
 test("cached devices keep pushes going while home is down", async () => {
   const { poller, net } = await baselined({ devices: [MINE] });
   net.home.up = false;

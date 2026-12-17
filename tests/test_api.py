@@ -15,6 +15,8 @@ class FakeDB:
         self.calls: list[tuple] = []
         self.prefs: list[tuple] = []
         self.known = set(known_tokens)
+        self.feedback: dict[tuple, str] = {}
+        self.taken: set[tuple] = set()
 
     async def recent_pushes(self, limit: int, before: int | None = None) -> list[dict]:
         self.calls.append((limit, before))
@@ -29,6 +31,22 @@ class FakeDB:
         self.prefs.append((token, warnings, sound, la_start_token, la_update_token,
                            critical, critical_volume))
         return token in self.known
+
+    async def add_feedback(self, push_id, token, expected):
+        if token not in self.known:
+            return "unknown device"
+        if push_id not in {r["id"] for r in self.rows}:
+            return "unknown alert"
+        self.feedback[(push_id, token)] = expected
+        return "ok"
+
+    async def withdraw_feedback(self, push_id, token):
+        if (push_id, token) not in self.feedback:
+            return "unknown"
+        if (push_id, token) in self.taken:
+            return "taken"
+        del self.feedback[(push_id, token)]
+        return "ok"
 
 
 def make_app(
@@ -215,3 +233,73 @@ async def test_live_activity_tokens_are_stored_via_patch():
     assert app.state.ctx.db.prefs == [
         (token, None, None, la_token.lower(), la_token.lower(), None, None),
     ]
+
+
+async def test_alerts_pass_through_pushed_message_id_and_review():
+    row = {**make_rows(1)[0], "pushed": False, "msg_id": 102189, "review_verdict": "nothing"}
+    app = make_app([row])
+    async with make_client(app) as client:
+        alert = (await client.get("/alerts")).json()["alerts"][0]
+    assert alert["pushed"] is False
+    assert alert["msg_id"] == 102189
+    assert alert["review_verdict"] == "nothing"
+
+
+async def test_feedback_is_stored_per_device_and_alert():
+    token = "Ab" * 32
+    app = make_app(make_rows(2), known_tokens=(token.lower(),))
+    async with make_client(app) as client:
+        response = await client.post("/feedback", json={
+            "token": token, "alert_id": 2, "expected": "siren"})
+    assert response.status_code == 200
+    assert app.state.ctx.db.feedback == {(2, token.lower()): "siren"}
+
+
+async def test_feedback_from_an_unknown_device_or_for_an_unknown_alert_is_404():
+    token = "ab" * 32
+    app = make_app(make_rows(1), known_tokens=(token,))
+    async with make_client(app) as client:
+        stranger = await client.post("/feedback", json={
+            "token": "cd" * 32, "alert_id": 1, "expected": "nothing"})
+        missing = await client.post("/feedback", json={
+            "token": token, "alert_id": 99, "expected": "nothing"})
+    assert stranger.status_code == 404
+    assert missing.status_code == 404
+    assert app.state.ctx.db.feedback == {}
+
+
+async def test_feedback_body_is_validated():
+    token = "ab" * 32
+    app = make_app(make_rows(1), known_tokens=(token,))
+    async with make_client(app) as client:
+        for body in (
+            {"token": token, "alert_id": 1, "expected": "panic"},
+            {"token": token, "alert_id": 0, "expected": "siren"},
+            {"token": "xyz", "alert_id": 1, "expected": "siren"},
+            {"token": token, "alert_id": 1},
+        ):
+            assert (await client.post("/feedback", json=body)).status_code == 422
+    assert app.state.ctx.db.feedback == {}
+
+
+async def test_feedback_requires_api_key_when_configured():
+    token = "ab" * 32
+    app = make_app(make_rows(1), api_key="secret", known_tokens=(token,))
+    body = {"token": token, "alert_id": 1, "expected": "siren"}
+    async with make_client(app) as client:
+        assert (await client.post("/feedback", json=body)).status_code == 401
+        ok = await client.post("/feedback", json=body, headers={"x-api-key": "secret"})
+    assert ok.status_code == 200
+
+
+async def test_a_waiting_mark_can_be_withdrawn_but_not_one_under_review():
+    token = "ab" * 32
+    app = make_app(make_rows(2), known_tokens=(token,))
+    db = app.state.ctx.db
+    db.feedback = {(1, token): "siren", (2, token): "nothing"}
+    db.taken = {(2, token)}
+    async with make_client(app) as client:
+        assert (await client.delete(f"/feedback/1/{token.upper()}")).status_code == 200
+        assert (await client.delete(f"/feedback/2/{token}")).status_code == 409
+        assert (await client.delete(f"/feedback/1/{token}")).status_code == 404
+    assert db.feedback == {(2, token): "nothing"}

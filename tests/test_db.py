@@ -12,7 +12,7 @@ pytestmark = pytest.mark.skipif(not TEST_DSN, reason="TEST_DATABASE_URL is unset
 @pytest.fixture
 async def db():
     database = await Database.connect(TEST_DSN)
-    await database._pool.execute("TRUNCATE devices, pushes")
+    await database._pool.execute("TRUNCATE devices, pushes, feedback")
     yield database
     await database.close()
 
@@ -87,7 +87,8 @@ async def test_recent_pushes_newest_first_with_limit(db):
     assert [r["text"] for r in rows] == [
         "Ціль 0", "Тиха ціль", "Ціль 1", "Ціль 2", "Стара ціль",
     ]
-    assert set(rows[0]) == {"id", "channel", "type", "severity", "text", "ts"}
+    assert set(rows[0]) == {"id", "channel", "type", "severity", "text", "ts", "pushed",
+                            "msg_id", "review_verdict"}
 
     rows = await db.recent_pushes(2)
     assert [r["text"] for r in rows] == ["Ціль 0", "Тиха ціль"]
@@ -146,3 +147,71 @@ async def test_last_pushed_threat_and_clear(db):
     clear_at = await db.last_pushed_clear()
     assert abs((threat_at - (now - timedelta(minutes=10))).total_seconds()) < 1
     assert abs((clear_at - (now - timedelta(minutes=5))).total_seconds()) < 1
+
+
+async def _one_push(db, **kwargs) -> int:
+    await db.insert_push("kpszsu", "ballistic", "inbound", "Балістика на Київ",
+                         datetime.now(UTC), **kwargs)
+    return (await db.recent_pushes(1))[0]["id"]
+
+
+async def test_message_id_and_review_reach_the_feed(db):
+    push_id = await _one_push(db, pushed=False, msg_id=102189)
+    await db._pool.execute(
+        "UPDATE pushes SET review_verdict = 'nothing' WHERE id = $1", push_id)
+    row = (await db.recent_pushes(1))[0]
+    assert (row["pushed"], row["msg_id"], row["review_verdict"]) == (False, 102189, "nothing")
+
+
+async def test_feedback_is_one_mark_per_device_and_a_new_verdict_requeues_it(db):
+    await db.upsert_device("aa" * 32, model="iPhone18,4")
+    push_id = await _one_push(db)
+    assert await db.add_feedback(push_id, "bb" * 32, "nothing") == "unknown device"
+    assert await db.add_feedback(push_id + 1, "aa" * 32, "nothing") == "unknown alert"
+    assert await db.add_feedback(push_id, "aa" * 32, "nothing") == "ok"
+    await db._pool.execute("UPDATE feedback SET request = 'r1'")
+    assert await db.add_feedback(push_id, "aa" * 32, "nothing") == "ok"
+    assert await db._pool.fetchval("SELECT request FROM feedback") == "r1"
+    assert await db.add_feedback(push_id, "aa" * 32, "warning") == "ok"
+    rows = await db._pool.fetch("SELECT expected, model, request FROM feedback")
+    assert [tuple(r) for r in rows] == [("warning", "iPhone18,4", None)]
+
+
+async def test_only_a_waiting_mark_can_be_withdrawn(db):
+    await db.upsert_device("aa" * 32)
+    push_id = await _one_push(db)
+    assert await db.withdraw_feedback(push_id, "aa" * 32) == "unknown"
+    await db.add_feedback(push_id, "aa" * 32, "siren")
+    await db._pool.execute("UPDATE feedback SET request = 'r1'")
+    assert await db.withdraw_feedback(push_id, "aa" * 32) == "taken"
+    await db._pool.execute("UPDATE feedback SET request = NULL")
+    assert await db.withdraw_feedback(push_id, "aa" * 32) == "ok"
+    assert await db._pool.fetchval("SELECT count(*) FROM feedback") == 0
+
+
+async def test_a_mark_outlives_its_device(db):
+    await db.upsert_device("aa" * 32)
+    push_id = await _one_push(db)
+    await db.add_feedback(push_id, "aa" * 32, "siren")
+    await db.delete_device("aa" * 32)
+    assert await db._pool.fetchval("SELECT count(*) FROM feedback") == 1
+
+
+async def test_review_queue_takes_marks_and_records_a_verdict(db):
+    from app.review import run
+
+    await db.upsert_device("aa" * 32, model="iPhone18,4")
+    push_id = await _one_push(db)
+    await db.add_feedback(push_id, "aa" * 32, "nothing")
+    async with db._pool.acquire() as conn:
+        [[waiting]] = await run(conn, "pending", [])
+        assert (waiting["push_id"], waiting["expected"], waiting["device"]) == (
+            push_id, "nothing", "aa" * 4)
+        assert await run(conn, "take", ["20261217-091500-mark", str(waiting["id"])]) == {"taken": 1}
+        assert await run(conn, "pending", []) == []
+        assert len(await run(conn, "marks", ["20261217-091500-mark"])) == 1
+        assert await run(conn, "set", [str(push_id), "nothing", "cooldown echo"]) == {"updated": 1}
+        [row] = await run(conn, "feed", ["2026-01-01T00:00:00+00:00", "2100-01-01T00:00:00+00:00"])
+        assert row["review_verdict"] == "nothing"
+        await run(conn, "set", [str(push_id), "right"])
+    assert (await db.recent_pushes(1))[0]["review_verdict"] is None

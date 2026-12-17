@@ -578,10 +578,10 @@ export class Poller extends DurableObject {
       this.dryRun ? (r.send ? 1 : 0) : delivered, r.suppressed ? 1 : 0, r.all_clear ?? null,
       r.text ?? null,
     );
-    if (this.mode === "live") await this.queueReport(channel, r, delivered);
+    if (this.mode === "live") await this.queueReport(channel, r, delivered, id);
   }
 
-  async queueReport(channel, r, delivered) {
+  async queueReport(channel, r, delivered, msgId = null) {
     let row = null;
     if (r.outcome === "alert") {
       row = {
@@ -595,6 +595,7 @@ export class Poller extends DurableObject {
       };
     }
     if (!row) return;
+    if (msgId) row.msg_id = msgId;
     this.reports.push(row);
     if (this.reports.length > REPORT_LIMIT) this.reports.splice(0, this.reports.length - REPORT_LIMIT);
     await this.ctx.storage.put("reports", this.reports);

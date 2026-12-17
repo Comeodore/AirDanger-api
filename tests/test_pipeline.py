@@ -29,6 +29,7 @@ def make_config(push_warnings: bool = False, push_escalation: bool = True) -> Co
 class FakeDB:
     def __init__(self, devices: int = 1, la_devices: int = 0) -> None:
         self.pushes: list[tuple] = []
+        self.msg_ids: list[int | None] = []
         self.devices = devices
         self.la_devices = la_devices
         self.la_update_cleared = 0
@@ -43,8 +44,9 @@ class FakeDB:
     async def clear_la_update_tokens(self):
         self.la_update_cleared += 1
 
-    async def insert_push(self, channel, type_, severity, text, ts, pushed=True):
+    async def insert_push(self, channel, type_, severity, text, ts, pushed=True, msg_id=None):
         self.pushes.append((channel, type_, severity, text, pushed))
+        self.msg_ids.append(msg_id)
         if pushed:
             self._pushed_at.append((type_, ts))
 

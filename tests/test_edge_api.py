@@ -20,8 +20,9 @@ class EdgeDB(FakeDB):
     async def has_push(self, channel, type_, ts, text):
         return (channel, type_, ts, text) in self.keys
 
-    async def insert_push(self, channel, type_, severity, text, ts, pushed=True):
-        await super().insert_push(channel, type_, severity, text, ts, pushed=pushed)
+    async def insert_push(self, channel, type_, severity, text, ts, pushed=True, msg_id=None):
+        await super().insert_push(channel, type_, severity, text, ts, pushed=pushed,
+                                  msg_id=msg_id)
         self.keys.add((channel, type_, ts, text))
 
     async def delete_device(self, token):
@@ -84,6 +85,27 @@ async def test_a_reported_alert_lands_in_the_feed_once_and_starts_a_live_activit
     assert ctx.db.pushes == [("kpszsu", "ballistic", "inbound", "Балістика на Київ", True)]
     assert ctx.db.deleted == ["aa" * 32]
     assert [event for event, _, _ in ctx.push.activity] == ["start"]
+
+
+async def test_a_reported_message_id_is_stored_and_an_old_edge_without_it_still_reports():
+    ctx = edge_ctx()
+    app = make_app(ctx)
+    now = datetime.now(UTC)
+    base = {"channel": "kpszsu", "type": "ballistic", "severity": "warning",
+            "push_text": "", "pushed": False}
+    async with client(app) as http:
+        response = await http.post("/edge/report", headers={"x-edge-key": KEY}, json={
+            "decisions": [
+                {**base, "text": "Балістика", "ts": now.isoformat(), "msg_id": 102189},
+                {**base, "text": "Балістика 2", "ts": now.isoformat()},
+            ],
+        })
+        bad = await http.post("/edge/report", headers={"x-edge-key": KEY}, json={
+            "decisions": [{**base, "text": "x", "ts": now.isoformat(), "msg_id": 0}],
+        })
+    assert response.json()["stored"] == 2
+    assert ctx.db.msg_ids == [102189, None]
+    assert bad.status_code == 422
 
 
 async def test_a_wrong_key_of_the_same_length_is_rejected():

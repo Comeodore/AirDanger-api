@@ -106,12 +106,12 @@ class Database:
 
     async def insert_push(
         self, channel: str, type_: str, severity: str, text: str, ts: datetime,
-        pushed: bool = True,
+        pushed: bool = True, msg_id: int | None = None,
     ) -> None:
         await self._pool.execute(
-            """INSERT INTO pushes (channel, type, severity, text, ts, pushed)
-               VALUES ($1, $2, $3, $4, $5, $6)""",
-            channel, type_, severity, text, ts, pushed,
+            """INSERT INTO pushes (channel, type, severity, text, ts, pushed, msg_id)
+               VALUES ($1, $2, $3, $4, $5, $6, $7)""",
+            channel, type_, severity, text, ts, pushed, msg_id,
         )
 
     async def has_push(self, channel: str, type_: str, ts: datetime, text: str) -> bool:
@@ -123,7 +123,8 @@ class Database:
 
     async def recent_pushes(self, limit: int, before: int | None = None) -> list[dict]:
         rows = await self._pool.fetch(
-            """SELECT id, channel, type, severity, text, ts FROM pushes
+            """SELECT id, channel, type, severity, text, ts, pushed, msg_id,
+                      review_verdict FROM pushes
                WHERE $2::bigint IS NULL
                   OR (ts, id) < (SELECT ts, id FROM pushes WHERE id = $2)
                ORDER BY ts DESC, id DESC LIMIT $1""",
@@ -149,3 +150,43 @@ class Database:
         return await self._pool.fetchval(
             "SELECT max(ts) FROM pushes WHERE pushed AND type = 'all_clear'"
         )
+
+    async def add_feedback(self, push_id: int, token: str, expected: str) -> str:
+        """Stores a device's "wrong" mark; returns "ok", "unknown device" or "unknown alert".
+
+        Marking again with another verdict puts the mark back in the queue."""
+        async with self._pool.acquire() as conn, conn.transaction():
+            device = await conn.fetchrow("SELECT model FROM devices WHERE token = $1", token)
+            if device is None:
+                return "unknown device"
+            if not await conn.fetchval("SELECT 1 FROM pushes WHERE id = $1", push_id):
+                return "unknown alert"
+            await conn.execute(
+                """INSERT INTO feedback (push_id, token, expected, model)
+                   VALUES ($1, $2, $3, $4)
+                   ON CONFLICT (push_id, token) DO UPDATE SET
+                       expected = EXCLUDED.expected,
+                       model = EXCLUDED.model,
+                       created_at = CASE WHEN feedback.expected = EXCLUDED.expected
+                                         THEN feedback.created_at ELSE now() END,
+                       request = CASE WHEN feedback.expected = EXCLUDED.expected
+                                      THEN feedback.request ELSE NULL END""",
+                push_id, token, expected, device["model"],
+            )
+            return "ok"
+
+    async def withdraw_feedback(self, push_id: int, token: str) -> str:
+        """Removes a mark still waiting for review: "ok", "unknown" or "taken"."""
+        async with self._pool.acquire() as conn, conn.transaction():
+            request = await conn.fetchrow(
+                "SELECT request FROM feedback WHERE push_id = $1 AND token = $2 FOR UPDATE",
+                push_id, token,
+            )
+            if request is None:
+                return "unknown"
+            if request["request"] is not None:
+                return "taken"
+            await conn.execute(
+                "DELETE FROM feedback WHERE push_id = $1 AND token = $2", push_id, token,
+            )
+            return "ok"

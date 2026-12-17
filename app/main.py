@@ -187,11 +187,12 @@ class AppContext:
 
     async def record_edge_decision(
         self, channel: str, type_: str, severity: str, text: str, push_text: str,
-        ts: datetime, pushed: bool,
+        ts: datetime, pushed: bool, msg_id: int | None = None,
     ) -> bool:
         if await self.db.has_push(channel, type_, ts, text):
             return False
-        await self.db.insert_push(channel, type_, severity, text, ts, pushed=pushed)
+        await self.db.insert_push(channel, type_, severity, text, ts, pushed=pushed,
+                                  msg_id=msg_id)
         logger.info("%s: edge %s/%s %s — %s", channel, severity, type_,
                     "pushed" if pushed else "not pushed", brief(text))
         if (datetime.now(UTC) - ts).total_seconds() > EDGE_LA_FRESH_SEC:

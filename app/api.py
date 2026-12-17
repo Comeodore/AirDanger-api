@@ -123,6 +123,41 @@ async def alerts(
 
 DEVICE_TOKEN = Field(min_length=32, max_length=200, pattern=r"^[0-9a-fA-F]+$")
 
+VERDICTS = ("nothing", "warning", "siren", "clear")
+
+
+class Feedback(BaseModel):
+    token: str = DEVICE_TOKEN
+    alert_id: int = Field(ge=1)
+    expected: Literal[VERDICTS]
+
+
+@router.post("/feedback", dependencies=[Depends(check_api_key)])
+async def add_feedback(body: Feedback, request: Request) -> dict:
+    """A "wrong" mark on a feed entry. It only queues the entry for review: nothing
+    about detection changes until a reviewed fix is deployed."""
+    token = body.token.lower()
+    result = await _ctx(request).db.add_feedback(body.alert_id, token, body.expected)
+    if result != "ok":
+        raise HTTPException(status_code=404, detail=result)
+    logger.info("feedback: alert %d should be %s, from %s…",
+                body.alert_id, body.expected, token[:8])
+    return {"ok": True}
+
+
+@router.delete("/feedback/{alert_id}/{token}", dependencies=[Depends(check_api_key)])
+async def withdraw_feedback(
+    alert_id: Annotated[int, Path(ge=1)],
+    token: Annotated[str, Path(min_length=32, max_length=200, pattern=r"^[0-9a-fA-F]+$")],
+    request: Request,
+) -> dict:
+    result = await _ctx(request).db.withdraw_feedback(alert_id, token.lower())
+    if result == "unknown":
+        raise HTTPException(status_code=404, detail="no such mark")
+    if result == "taken":
+        raise HTTPException(status_code=409, detail="already under review")
+    return {"ok": True}
+
 
 class EdgeDecision(BaseModel):
     channel: str = Field(min_length=1, max_length=64)
@@ -132,6 +167,7 @@ class EdgeDecision(BaseModel):
     push_text: str = Field(default="", max_length=8192)
     ts: datetime
     pushed: bool
+    msg_id: int | None = Field(default=None, ge=1)
 
 
 class EdgeReport(BaseModel):
@@ -154,6 +190,7 @@ async def edge_report(body: EdgeReport, request: Request) -> dict:
     for d in body.decisions:
         if await ctx.record_edge_decision(
             d.channel, d.type, d.severity, d.text, d.push_text, d.ts, d.pushed,
+            msg_id=d.msg_id,
         ):
             stored += 1
     for token in body.dead_tokens:
