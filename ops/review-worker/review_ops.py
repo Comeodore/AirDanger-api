@@ -5,6 +5,7 @@
     review_ops.py enqueue-daily      the past day becomes a "daily" request
     review_ops.py dispatch           one fresh Claude Code session per inbox request
     review_ops.py bot                Telegram long-poll: Выложить / Замечание / Закрыть / Откатить
+    review_ops.py autoship <id>      ship a pending proposal now if it passes the auto-ship rule
     review_ops.py agent <cmd> ...    the only commands the agent user may run (via sudo):
         db pending|marks <id>|feed <from> <to>|set <push id> <verdict> [note]
         test [modules...]            the repo's tests in the API image, offline
@@ -12,8 +13,11 @@
         propose <id>                 publish branch review/<id> and send the summary with buttons
         note <id>                    send the summary only (nothing to deploy)
 
-Nothing here lets the agent deploy. Deploying happens only when the owner presses
+Nothing here lets the agent deploy code. A detector change ships only when the owner presses
 "Выложить" under a proposal (ship), from the Telegram chat in bot.env/TELEGRAM_CHAT_ID.
+The one exception (owner, 2026-12-21): a proposal that only adds posts to the golden set,
+comes from a request without "wrong" marks and whose summary starts with ✅ (no doubts)
+ships on propose by itself (auto_ship_reason). It never changes what runs in Cloudflare.
 """
 from __future__ import annotations
 
@@ -21,6 +25,7 @@ import base64
 import email.parser
 import email.policy
 import fcntl
+import gzip
 import json
 import os
 import re
@@ -62,6 +67,9 @@ SHIP_ALLOWED = re.compile(
     r"|tests/test_[a-z_]+\.py|tests/data/(history\.jsonl\.gz|known_wrong\.json))$"
 )
 KYIV = "Europe/Kyiv"
+GOLDEN = "tests/data/history.jsonl.gz"
+NO_DOUBT, DOUBT = "✅", "❓"       # first line of the agent's summary
+PAUSED = "⏸ За последний час была сработка детектора — во время атаки не выкладываю."
 
 
 # --- small helpers ------------------------------------------------------------
@@ -415,6 +423,28 @@ def changed_files(repo: Path, base: str, head: str) -> list[str]:
     return run(["git", "-c", "safe.directory=*", "-C", str(repo), "diff", "--name-only", f"{base}..{head}"]).stdout.split()
 
 
+def golden_lines(repo: Path, rev: str) -> set[bytes]:
+    blob = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(repo), "show", f"{rev}:{GOLDEN}"],
+                          check=True, capture_output=True).stdout
+    return set(gzip.decompress(blob).splitlines())
+
+
+def auto_ship_reason(req: dict, files: list[str], text: str, repo: Path, base: str, head: str) -> str:
+    """Why a proposal waits for the owner's button; "" = it ships by itself. Only a golden
+    set that just grows (the detector already agrees with every new post, or test_history
+    would fail) and a summary the agent marked as having no doubts qualify."""
+    if files != [GOLDEN]:
+        return "меняется не только золотой набор"
+    if req.get("marks"):
+        return "в запросе есть отметки «Неверно»"
+    first = next((line.strip() for line in text.splitlines() if line.strip()), "")
+    if not first.startswith(NO_DOUBT) or DOUBT in text:
+        return "в отчёте есть сомнения"
+    if not golden_lines(repo, base) <= golden_lines(repo, head):
+        return "из золотого набора что-то убрано или изменено"
+    return ""
+
+
 def agent_propose(rid: str) -> None:
     conf = settings()
     taken = INBOX / "taken" / f"{rid}.json"  # root's copy: the agent can't change base
@@ -447,11 +477,12 @@ def agent_propose(rid: str) -> None:
     text = summary_of(rid)
     passed = tests.stdout.strip().splitlines()[-1]
     text += f"\n\n🔧 Ветка {branch} ({head[:8]}), файлы: {', '.join(files)}. Тесты: {passed}."
-    msg = send_report(conf, text, proposal_buttons(rid), file_name=f"{rid}.md")
+    why_wait = auto_ship_reason(req, files, summary_of(rid), CHECKOUT, base, head)
+    msg = send_report(conf, text, [] if not why_wait else proposal_buttons(rid), file_name=f"{rid}.md")
     def record(state):
         state.setdefault("proposals", {})[rid] = {
             "branch": branch, "head": head, "base": base, "message_id": msg["message_id"],
-            "status": "proposed", "files": files,
+            "status": "proposed", "files": files, "auto": not why_wait,
         }
         state.setdefault("reported", {})[rid] = msg["message_id"]
         if "remark" in req:  # the reworked branch replaces the remarked proposal
@@ -459,7 +490,15 @@ def agent_propose(rid: str) -> None:
             if old and old["status"] in ("proposed", "remarked"):
                 old["status"] = "superseded"
     edit_state(record)
-    print(f"sent for the owner's decision: message {msg['message_id']}")
+    if why_wait:
+        print(f"sent for the owner's decision ({why_wait}): message {msg['message_id']}")
+        return
+    # Its own transient unit: the agent's command timeout or the end of the review service
+    # must not cut a ship in half.
+    run(["systemd-run", "--quiet", "--collect", f"--unit=airdanger-review-autoship-{rid}",
+         "/usr/bin/python3", "-I", os.path.abspath(__file__), "autoship", rid])
+    print(f"no doubts and data only: shipping by itself, the result goes to Telegram "
+          f"(message {msg['message_id']})")
 
 
 def agent_note(rid: str) -> None:
@@ -562,7 +601,7 @@ def ship(rid: str, conf: dict) -> str:
     if not prop or prop["status"] != "proposed":
         return "Это предложение уже не актуально."
     if recent_alert():
-        return "⏸ За последний час была сработка детектора — во время атаки не выкладываю. Нажми ещё раз позже."
+        return PAUSED
     git = ["git", "-c", "safe.directory=*", "-C", str(MIRROR)]
     run(git + ["fetch", "-q", "--prune", "origin"])
     main = run(git + ["rev-parse", "origin/main"]).stdout.strip()
@@ -608,6 +647,85 @@ def ship(rid: str, conf: dict) -> str:
         shipped_at=datetime.now(timezone.utc).isoformat()))
     what = f"brain {version[:8]} (был {previous[:8]})" if brain_changed else "только тесты/данные, brain без изменений"
     return f"✅ Выложено: main {head[:8]}, {what}."
+
+
+def ship_and_report(rid: str, conf: dict, msg_id: int, auto: bool = False) -> str:
+    """ship() plus the status line and buttons under the report. Callers hold Lock("ship")."""
+    set_status(conf, msg_id, "🤖 Сомнений нет, меняются только данные — выкладываю сам…" if auto
+               else "⏳ Выкладываю…")
+    try:
+        status = ship(rid, conf)
+    except Exception as e:  # noqa: BLE001 — the owner must see why
+        status = f"❌ Выкладка упала: {e}"
+    prop = load_state().get("proposals", {}).get(rid, {})
+    if prop.get("status") == "shipped":
+        set_status(conf, msg_id, status, [[{"text": "↩️ Откатить", "callback_data": f"rollback:{rid}"}]])
+        close_included(rid, conf)
+        return status
+    retry = status == PAUSED and prop.get("auto")
+    edit_state(lambda st: st.get("proposals", {}).get(rid, {}).__setitem__("auto_retry", bool(retry)))
+    if retry:
+        status += " Выложу сам, когда пройдёт час без сработок (или нажми «Выложить»)."
+    elif status == PAUSED:
+        status += " Нажми ещё раз позже."
+    set_status(conf, msg_id, status, proposal_buttons(rid))
+    return status
+
+
+def retry_auto_ships(conf: dict | None = None) -> None:
+    """Auto-ships paused by an attack: tried again by the 5-minute marks timer."""
+    waiting = [rid for rid, p in load_state().get("proposals", {}).items()
+               if p.get("status") == "proposed" and p.get("auto_retry")]
+    if not waiting:
+        return
+    conf = conf or settings()
+    for rid in waiting:
+        with Lock("ship"):
+            prop = load_state()["proposals"][rid]
+            if prop.get("status") == "proposed" and prop.get("auto_retry"):
+                log(rid, ship_and_report(rid, conf, prop["message_id"], auto=True))
+
+
+def close_included(rid: str, conf: dict) -> None:
+    """Other open proposals that this ship already contains (their commit, or for data-only
+    ones every golden-set post) are done: their buttons would only say "main moved"."""
+    state = load_state()
+    main = state["proposals"][rid]["head"]
+    git = ["git", "-c", "safe.directory=*", "-C", str(MIRROR)]
+    shipped_lines = None
+    for other, prop in state.get("proposals", {}).items():
+        if other == rid or prop.get("status") != "proposed":
+            continue
+        included = run(git + ["merge-base", "--is-ancestor", prop["head"], main], check=False).returncode == 0
+        if not included and prop.get("files") == [GOLDEN]:
+            try:
+                shipped_lines = shipped_lines or golden_lines(MIRROR, main)
+                included = golden_lines(MIRROR, prop["head"]) <= shipped_lines
+            except subprocess.CalledProcessError:
+                included = False
+        if included:
+            edit_state(lambda st, o=other: st["proposals"][o].update(status="included", included_in=rid))
+            set_status(conf, prop["message_id"], f"✅ Уже выложено в составе {rid}.")
+
+
+def autoship(rid: str) -> int:
+    """Ships a proposal that passes the auto-ship rule (checked again here). Started by
+    agent_propose; root may also run it by hand for a proposal sent before the rule existed."""
+    prop = load_state().get("proposals", {}).get(rid)
+    if not prop or prop["status"] != "proposed":
+        raise SystemExit(f"{rid} is not an open proposal")
+    paths = [INBOX / d / f"{rid}.json" for d in ("taken", "done")]
+    req_path = next((p for p in paths if p.is_file()), None)
+    req = json.loads(req_path.read_text()) if req_path else {"marks": ["unknown request"]}
+    git = ["git", "-c", "safe.directory=*", "-C", str(MIRROR)]
+    run(git + ["fetch", "-q", "--prune", "origin"])
+    why_wait = auto_ship_reason(req, prop["files"], summary_of(rid), MIRROR, prop["base"], prop["head"])
+    if why_wait:
+        raise SystemExit(f"{rid} waits for the button: {why_wait}")
+    edit_state(lambda st: st["proposals"][rid].__setitem__("auto", True))
+    with Lock("ship"):
+        print(ship_and_report(rid, settings(), prop["message_id"], auto=True))
+    return 0 if load_state()["proposals"][rid]["status"] == "shipped" else 1
 
 
 def export_live(rev: str) -> None:
@@ -667,15 +785,7 @@ def handle_callback(cq: dict, conf: dict) -> None:
        text={"ship": "Выкладываю…", "rollback": "Откатываю…", "close": "Закрыто"}.get(action, ""))
     with Lock("ship"):
         if action == "ship":
-            set_status(conf, msg_id, "⏳ Выкладываю…")
-            try:
-                status = ship(rid, conf)
-            except Exception as e:  # noqa: BLE001 — the owner must see why
-                status = f"❌ Выкладка упала: {e}"
-            shipped = load_state().get("proposals", {}).get(rid, {}).get("status") == "shipped"
-            buttons = ([[{"text": "↩️ Откатить", "callback_data": f"rollback:{rid}"}]] if shipped
-                       else proposal_buttons(rid))
-            set_status(conf, msg_id, status, buttons)
+            ship_and_report(rid, conf, msg_id)
         elif action == "rollback":
             try:
                 status = rollback(rid, conf)
@@ -783,6 +893,7 @@ def main(argv: list[str]) -> int:
     if cmd == "enqueue-marks":
         for rid in enqueue_marks():
             log("queued", rid)
+        retry_auto_ships()
     elif cmd == "enqueue-daily":
         log("queued", enqueue_daily())
     elif cmd == "dispatch":
@@ -791,6 +902,8 @@ def main(argv: list[str]) -> int:
         bot()
     elif cmd == "agent":
         return agent(argv[1:])
+    elif cmd == "autoship" and len(argv) == 2 and REQUEST_ID.match(argv[1]):
+        return autoship(argv[1])
     else:
         print(__doc__, file=sys.stderr)
         return 2
