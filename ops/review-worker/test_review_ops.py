@@ -236,6 +236,9 @@ def test_auto_ship_only_for_a_growing_golden_set_without_marks_or_doubts():
     assert ops.auto_ship_reason({"marks": [{"id": 1}]}, gz, GOOD, repo, r["base"], r["grown"])
     assert ops.auto_ship_reason({}, gz, "❓ Есть вопросы.\n…", repo, r["base"], r["grown"])
     assert ops.auto_ship_reason({}, gz, GOOD + "\n❓ а вот тут", repo, r["base"], r["grown"])
+    assert ops.auto_ship_reason({}, gz, GOOD + "\n• ❓ а вот тут", repo, r["base"], r["grown"])
+    quoted = GOOD + "\nОтчёт начинаю с «✅ Сомнений нет» или «❓ Есть вопросы»."
+    assert ops.auto_ship_reason({}, gz, quoted, repo, r["base"], r["grown"]) == ""
     assert ops.auto_ship_reason({}, gz, "Детектор прав.", repo, r["base"], r["grown"])
     assert ops.auto_ship_reason({}, gz + ["tests/test_channels.py"], GOOD, repo, r["base"], r["grown"])
     assert ops.auto_ship_reason({}, ["app/decide.py"], GOOD, repo, r["base"], r["grown"])

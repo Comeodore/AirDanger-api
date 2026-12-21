@@ -46,9 +46,9 @@ Owner's rule (2026-12-21): a review with no doubts ships without waiting. On `pr
 
 - the branch changes only `tests/data/history.jsonl.gz`, and only adds posts (every line of `main`'s file stays byte for byte);
 - the request has no "Неверно" marks;
-- the summary's first line starts with `✅ Сомнений нет.` and the text has no `❓` anywhere.
+- the summary's first line starts with `✅ Сомнений нет.` and no line starts with `❓` (a ❓ inside a sentence is fine).
 
-Everything else waits for the owner's button: detector code, `known_wrong.json`, tests, marked requests, and any summary starting with `❓ Есть вопросы.` So start every summary with exactly one of those two markers, and use ❓ whenever a verdict rests on your judgement rather than an encoded policy or a clear precedent in the history, or a change alters other history verdicts. Put the questions right under the first line. Never write ✅ to get something shipped: when in doubt, ❓.
+Everything else waits for the owner's button: detector code, `known_wrong.json`, tests, marked requests, and any summary starting with `❓ Есть вопросы.` So start every summary with exactly one of those two markers, and use ❓ whenever a verdict rests on your judgement rather than an encoded policy or a clear precedent in the history, or a change alters other history verdicts. Put the questions right under the first line, each on its own line starting with ❓. Never write ✅ to get something shipped: when in doubt, ❓.
 
 If an attack pauses an auto-ship, root retries it every 5 minutes. A ship also closes open proposals it already contains. Since `main` now moves on its own, build each review on the `main` your checkout starts from; a remark branch whose base is behind must be rebased (`git rebase main`; for the golden set, keep `main`'s lines byte for byte and add the branch's posts that are not there yet, dedupe by `(c, i)`, time order).
 

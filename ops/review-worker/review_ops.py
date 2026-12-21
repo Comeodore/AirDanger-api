@@ -17,6 +17,7 @@ Nothing here lets the agent deploy code. A detector change ships only when the o
 "Выложить" under a proposal (ship), from the Telegram chat in bot.env/TELEGRAM_CHAT_ID.
 The one exception (owner, 2026-12-21): a proposal that only adds posts to the golden set,
 comes from a request without "wrong" marks and whose summary starts with ✅ (no doubts)
+and has no line starting with ❓
 ships on propose by itself (auto_ship_reason). It never changes what runs in Cloudflare.
 """
 from __future__ import annotations
@@ -437,8 +438,8 @@ def auto_ship_reason(req: dict, files: list[str], text: str, repo: Path, base: s
         return "меняется не только золотой набор"
     if req.get("marks"):
         return "в запросе есть отметки «Неверно»"
-    first = next((line.strip() for line in text.splitlines() if line.strip()), "")
-    if not first.startswith(NO_DOUBT) or DOUBT in text:
+    lines = [line.strip().lstrip("•-*> ").strip() for line in text.splitlines() if line.strip()]
+    if not lines or not lines[0].startswith(NO_DOUBT) or any(line.startswith(DOUBT) for line in lines):
         return "в отчёте есть сомнения"
     if not golden_lines(repo, base) <= golden_lines(repo, head):
         return "из золотого набора что-то убрано или изменено"
