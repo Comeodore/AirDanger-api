@@ -1,6 +1,8 @@
 """Offline tests for review_ops (stdlib only): python3 test_review_ops.py"""
+import gzip
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import traceback
@@ -10,6 +12,8 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ["REVIEW_ROOT"] = tempfile.mkdtemp(prefix="review-ops-test-")
 import review_ops as ops  # noqa: E402
+
+REAL_SHIP = ops.ship
 
 NOW = datetime(2026, 12, 17, 9, 30, tzinfo=timezone.utc)
 OWNER = "1001"
@@ -192,6 +196,107 @@ def test_a_long_report_goes_out_whole_as_a_file():
     sent = fake.sent[0][1]["text"]
     assert len(sent) <= 4096 and sent.endswith("(полностью — в файле ниже)")
     assert files == [("r.md", text.encode())]
+
+
+def golden_repo():
+    """A git repo with a golden set: base (2 posts), grown (+1), shrunk (-1), code change."""
+    repo = Path(tempfile.mkdtemp(prefix="review-ops-git-"))
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(git[:3] + ["init", "-q"], check=True)
+    data = repo / "tests" / "data"
+    data.mkdir(parents=True)
+    revs = {}
+
+    def commit(name, lines, extra=None):
+        (data / "history.jsonl.gz").write_bytes(gzip.compress(b"\n".join(lines) + b"\n"))
+        if extra:
+            (repo / extra).parent.mkdir(parents=True, exist_ok=True)
+            (repo / extra).write_text("x = 1\n")
+        subprocess.run(git + ["add", "-A"], check=True)
+        subprocess.run(git + ["commit", "-q", "-m", name], check=True)
+        revs[name] = subprocess.run(git + ["rev-parse", "HEAD"], check=True, capture_output=True,
+                                    text=True).stdout.strip()
+
+    a, b, c = b'{"c":"kpszsu","i":1,"v":"n"}', b'{"c":"kpszsu","i":2,"v":"w"}', b'{"c":"kpszsu","i":3,"v":"n"}'
+    commit("base", [a, b])
+    commit("grown", [a, b, c])
+    subprocess.run(git + ["checkout", "-q", "-b", "other", revs["base"]], check=True)
+    commit("shrunk", [a, c])
+    return repo, revs
+
+
+GOOD = "✅ Сомнений нет. Дейли.\n\n• только данные"
+
+
+def test_auto_ship_only_for_a_growing_golden_set_without_marks_or_doubts():
+    repo, r = golden_repo()
+    gz = [ops.GOLDEN]
+    assert ops.auto_ship_reason({"marks": []}, gz, GOOD, repo, r["base"], r["grown"]) == ""
+    assert ops.auto_ship_reason({}, gz, "\n" + GOOD, repo, r["base"], r["grown"]) == ""
+    assert ops.auto_ship_reason({"marks": [{"id": 1}]}, gz, GOOD, repo, r["base"], r["grown"])
+    assert ops.auto_ship_reason({}, gz, "❓ Есть вопросы.\n…", repo, r["base"], r["grown"])
+    assert ops.auto_ship_reason({}, gz, GOOD + "\n❓ а вот тут", repo, r["base"], r["grown"])
+    assert ops.auto_ship_reason({}, gz, GOOD + "\n• ❓ а вот тут", repo, r["base"], r["grown"])
+    quoted = GOOD + "\nОтчёт начинаю с «✅ Сомнений нет» или «❓ Есть вопросы»."
+    assert ops.auto_ship_reason({}, gz, quoted, repo, r["base"], r["grown"]) == ""
+    assert ops.auto_ship_reason({}, gz, "Детектор прав.", repo, r["base"], r["grown"])
+    assert ops.auto_ship_reason({}, gz + ["tests/test_channels.py"], GOOD, repo, r["base"], r["grown"])
+    assert ops.auto_ship_reason({}, ["app/decide.py"], GOOD, repo, r["base"], r["grown"])
+    assert ops.auto_ship_reason({}, gz, GOOD, repo, r["base"], r["shrunk"])
+
+
+def test_an_auto_ship_paused_by_an_attack_is_retried_by_the_timer_and_closes_included():
+    fake = Fake()
+    fresh(fake)
+    repo, r = golden_repo()
+    ops.MIRROR = repo
+    rid, old = "20261221-074357-remark", "20261220-072004-daily"
+    ops.save_state({"proposals": {
+        rid: {"status": "proposed", "auto": True, "head": r["grown"], "base": r["base"],
+              "message_id": 30, "files": [ops.GOLDEN], "branch": "review/a"},
+        old: {"status": "proposed", "head": r["base"], "base": r["base"], "message_id": 21,
+              "files": [ops.GOLDEN], "branch": "review/b"},
+        "20261217-235052-remark": {"status": "proposed", "head": r["shrunk"], "base": r["base"],
+                                   "message_id": 18, "files": ["app/decide.py", ops.GOLDEN]},
+    }})
+    outcomes = [ops.PAUSED, "✅ Выложено"]
+
+    def ship(rid_, conf):
+        status = outcomes.pop(0)
+        if status.startswith("✅"):
+            ops.edit_state(lambda st: st["proposals"][rid_].update(status="shipped"))
+        return status
+
+    ops.ship = ship
+    try:
+        status = ops.ship_and_report(rid, CONF, 30, auto=True)
+        assert status.startswith(ops.PAUSED) and "Выложу сам" in status
+        assert ops.load_state()["proposals"][rid]["auto_retry"] is True
+        last = [p for m, p in fake.sent if m == "editMessageText"][-1]
+        assert last["reply_markup"]["inline_keyboard"] == ops.proposal_buttons(rid)
+        ops.retry_auto_ships(CONF)
+    finally:
+        ops.ship = REAL_SHIP
+    props = ops.load_state()["proposals"]
+    assert props[rid]["status"] == "shipped"
+    assert props[old]["status"] == "included" and props[old]["included_in"] == rid
+    assert props["20261217-235052-remark"]["status"] == "proposed"
+    ops.retry_auto_ships(CONF)  # nothing left to retry
+    assert outcomes == []
+
+
+def test_a_paused_manual_ship_is_not_retried():
+    fake = Fake()
+    fresh(fake)
+    rid = "20261218-072006-daily"
+    ops.save_state({"proposals": {rid: {"status": "proposed", "message_id": 19}}})
+    ops.ship = lambda rid_, conf: ops.PAUSED
+    try:
+        status = ops.ship_and_report(rid, CONF, 19)
+    finally:
+        ops.ship = REAL_SHIP
+    assert status.endswith("Нажми ещё раз позже.")
+    assert ops.load_state()["proposals"][rid]["auto_retry"] is False
 
 
 if __name__ == "__main__":
