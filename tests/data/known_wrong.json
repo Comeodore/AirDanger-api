@@ -54,15 +54,6 @@
   "x": "Курс на Київ."
  },
  {
-  "c": "war_monitor",
-  "i": 43986,
-  "t": "2026-09-08T00:27:36+00:00",
-  "want": "s",
-  "got": "w",
-  "why": "found in the 2026-12-08 history review",
-  "x": "❗️4х Циркони з Курська вектор Ніжин, далі Київщина"
- },
- {
   "c": "kpszsu",
   "i": 77132,
   "t": "2026-09-08T00:29:58+00:00",
@@ -88,15 +79,6 @@
   "got": "n",
   "why": "found in the 2026-12-08 history review",
   "x": "⚠Увага!\n🚀Ракетна небезпека по всій території України!\n🛫Зафіксовано зліт МіГ-31К!"
- },
- {
-  "c": "war_monitor",
-  "i": 44745,
-  "t": "2026-09-16T23:11:09+00:00",
-  "want": "s",
-  "got": "w",
-  "why": "found in the 2026-12-08 history review",
-  "x": "❗️ 2х Циркони з Курська у напрямку Ніжин, далі Київщина"
  },
  {
   "c": "kpszsu",
@@ -268,5 +250,14 @@
   "got": "s",
   "why": "found in the 2026-12-08 history review",
   "x": "🚀Балістична ракета зі сходу Київщини на Черкащину"
+ },
+ {
+  "c": "war_monitor",
+  "i": 48453,
+  "t": "2026-12-23T06:58:38+00:00",
+  "want": "n",
+  "got": "s",
+  "why": "a recap in the past tense ('пройшла') a minute after the last strike, read as a launch; not vetoed, because 'пройшла' may also stand in a live course post",
+  "x": "Балістика пройшла зі Смоленська над територією Білорусі на Київ."
  }
 ]

@@ -9,7 +9,7 @@ from .tme import parse_messages
 PUSH_TYPES = frozenset({"ballistic", "irbm"})
 CONTEXT_TTL = timedelta(minutes=20)
 COOLDOWN = timedelta(seconds=120)
-CLEAR_WINDOW = timedelta(minutes=60)
+CLEAR_WINDOW = timedelta(minutes=90)
 MAX_AGE_SEC = 300.0
 
 NO_TEXT = "no_text"

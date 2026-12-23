@@ -21,7 +21,7 @@ def make_config(push_warnings: bool = False, push_escalation: bool = True) -> Co
         push_types=frozenset({"ballistic", "irbm"}),
         poll_sec=5.0, max_age_sec=300.0, health_window_sec=60.0,
         context_ttl_min=20,
-        all_clear_window_min=60,
+        all_clear_window_min=90,
         la_timeout_min=15,
     )
 
@@ -206,8 +206,15 @@ async def test_second_all_clear_in_episode_is_suppressed():
 async def test_all_clear_long_after_the_push_is_silent():
     ctx = make_ctx()
     await ctx.handle_message("kyiv_nebo", "Балістика на Київ", T0)
-    await ctx.handle_message("kyiv_nebo", "Відбій", T0 + timedelta(minutes=61))
+    await ctx.handle_message("kyiv_nebo", "Відбій", T0 + timedelta(minutes=91))
     assert ctx.push.cleared == []
+
+async def test_all_clear_over_an_hour_after_the_last_siren_is_announced():
+    ctx = make_ctx()
+    await ctx.handle_message("kyiv_nebo", "Балістика на Київ", T0)
+    await ctx.handle_message("war_monitor", "⚪️ Відбій загрози балістики.",
+                             T0 + timedelta(minutes=70))
+    assert ctx.push.cleared == ["⚪️ Відбій загрози балістики."]
 
 async def test_post_attack_reports_are_not_all_clear():
     ctx = make_ctx()

@@ -292,15 +292,38 @@ async def test_zircons_toward_kyiv_from_a_launch_site_are_inbound():
         assert ctx.push.sent == [text], text
 
 
+async def test_zircons_from_a_launch_site_then_on_to_kyiv_are_inbound():
+    for text in (
+        "❗️ 2х Циркони з Курська вектор Конотоп, далі Київщина",
+        "❗️ 2х Циркони з Курська у напрямку Ніжин, далі Київщина",
+    ):
+        ctx = make_ctx(push_warnings=True)
+        await ctx.handle_message(WAR, text, T0)
+        assert [p[2] for p in ctx.db.pushes] == ["inbound"], text
+
+
 async def test_a_war_monitor_launch_without_kyiv_is_a_warning():
     for text in (
         "❗️ Вихід Циркону з Курьска",
         "❗️ вихід ймовірно КР Циркон з Курщини",
         "☄ Вихід балістики Брянськ",
+        "☄ Вихід Балістики через Білорусь, Гомель",
+        "☄ Вихід балістики Смоленськ",
     ):
         ctx = make_ctx(push_warnings=True)
         await ctx.handle_message(WAR, text, T0)
         assert [p[2] for p in ctx.db.pushes] == ["warning"], text
+
+
+async def test_belarus_alone_is_not_a_launch_site():
+    for text in (
+        "❗️ 2х Циркони у напрямку Білорусі ? з Міллєрово",
+        "❗️ 2х Циркони локаційно втрачено над Білоруссю.",
+        "☄ Вихід балістики Гомель на Чернігів",
+    ):
+        ctx = make_ctx(push_warnings=True)
+        await ctx.handle_message(WAR, text, T0)
+        assert ctx.db.pushes == [], text
 
 
 async def test_a_kyiv_mention_after_a_quiet_launch_goes_out_loud():
@@ -900,6 +923,7 @@ async def test_kpszsu_north_and_unnamed_ballistic_threats_are_quiet_warnings():
         "☄️ Загроза застосування балістичного озброєння з північно-східного напрямку.",
         "☄️ Загроза балістики (північ)",
         "☄️ Загроза застосування балістичного озброєння з півночі, сходу та південного сходу!",
+        "☄️ Загроза застосування балістичного озброєння з курська та півдня.",
         "☄️ Загроза застосування балістичного озброєння",
         "Загроза застосування балістичного озброєння.",
         "☄️ Загроза застосування балістичного озброєння для північних, центральних та східних областей!",

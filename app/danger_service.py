@@ -279,6 +279,7 @@ INBOUND_MARKERS = [
     r"\bнад (київ|нами)\w*",
     r"\b(?:у|в)\s+напрямку\s+(?:київ|києв|столиц)\w*",
     r"\bвектор\w*\s+(?:на\s+)?(?:київ|києв|столиц)\w*",
+    r"\bдалі\s+(?:на\s+)?(?:київ|києв|столиц)\w*",
     r"\bспуск(?:и)?\b",
     r"\bшвидкісн\w+",
     r"\bзаходить\b",
@@ -532,7 +533,7 @@ class DangerService:
             return True
         if self._matcher.match_first(self._sector_region, text):
             return False
-        if self._matcher.match_first(self._sector_north, text):
+        if self._matcher.match_first(self._sector_north, text) or geo.kyiv_axis_site(text):
             return True
         return not (
             geo.other_site(text)

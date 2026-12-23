@@ -34,7 +34,7 @@ class Config:
     max_age_sec: float
     health_window_sec: float
     context_ttl_min: int = 20
-    all_clear_window_min: int = 60
+    all_clear_window_min: int = 90
     la_timeout_min: int = 15
     tg_api_id: int = 0
     tg_api_hash: str = field(default="", repr=False)
@@ -71,7 +71,7 @@ class Config:
                 os.environ.get("HEALTH_WINDOW_SEC") or max(30.0, poll_sec * 10)
             ),
             context_ttl_min=int(os.environ.get("CONTEXT_TTL_MIN") or 20),
-            all_clear_window_min=int(os.environ.get("ALL_CLEAR_WINDOW_MIN") or 60),
+            all_clear_window_min=int(os.environ.get("ALL_CLEAR_WINDOW_MIN") or 90),
             la_timeout_min=int(os.environ.get("LA_TIMEOUT_MIN") or 15),
             tg_api_id=int(os.environ.get("TG_API_ID") or 0),
             tg_api_hash=os.environ.get("TG_API_HASH", "").strip(),
