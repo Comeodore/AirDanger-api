@@ -292,6 +292,16 @@ async def test_zircons_toward_kyiv_from_a_launch_site_are_inbound():
         assert ctx.push.sent == [text], text
 
 
+async def test_zircons_from_a_launch_site_then_on_to_kyiv_are_inbound():
+    for text in (
+        "❗️ 2х Циркони з Курська вектор Конотоп, далі Київщина",
+        "❗️ 2х Циркони з Курська у напрямку Ніжин, далі Київщина",
+    ):
+        ctx = make_ctx(push_warnings=True)
+        await ctx.handle_message(WAR, text, T0)
+        assert [p[2] for p in ctx.db.pushes] == ["inbound"], text
+
+
 async def test_a_war_monitor_launch_without_kyiv_is_a_warning():
     for text in (
         "❗️ Вихід Циркону з Курьска",

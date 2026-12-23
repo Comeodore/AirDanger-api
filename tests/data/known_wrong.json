@@ -54,15 +54,6 @@
   "x": "Курс на Київ."
  },
  {
-  "c": "war_monitor",
-  "i": 43986,
-  "t": "2026-09-08T00:27:36+00:00",
-  "want": "s",
-  "got": "w",
-  "why": "found in the 2026-12-08 history review",
-  "x": "❗️4х Циркони з Курська вектор Ніжин, далі Київщина"
- },
- {
   "c": "kpszsu",
   "i": 77132,
   "t": "2026-09-08T00:29:58+00:00",
@@ -88,15 +79,6 @@
   "got": "n",
   "why": "found in the 2026-12-08 history review",
   "x": "⚠Увага!\n🚀Ракетна небезпека по всій території України!\n🛫Зафіксовано зліт МіГ-31К!"
- },
- {
-  "c": "war_monitor",
-  "i": 44745,
-  "t": "2026-09-16T23:11:09+00:00",
-  "want": "s",
-  "got": "w",
-  "why": "found in the 2026-12-08 history review",
-  "x": "❗️ 2х Циркони з Курська у напрямку Ніжин, далі Київщина"
  },
  {
   "c": "kpszsu",
@@ -268,5 +250,23 @@
   "got": "s",
   "why": "found in the 2026-12-08 history review",
   "x": "🚀Балістична ракета зі сходу Київщини на Черкащину"
+ },
+ {
+  "c": "kpszsu",
+  "i": 107003,
+  "t": "2026-12-22T13:16:50+00:00",
+  "want": "w",
+  "got": "n",
+  "why": "a Kursk threat still threatens Kyiv when the south is named too; the post was edited from 'з курська' (a warning live) to 'з курська та півдня', and kyiv_bound() drops a Kyiv-axis site next to any other site",
+  "x": "☄️ Загроза застосування балістичного озброєння з курська та півдня."
+ },
+ {
+  "c": "war_monitor",
+  "i": 48448,
+  "t": "2026-12-23T06:53:58+00:00",
+  "want": "w",
+  "got": "n",
+  "why": "ballistic launch over Belarus (Gomel) toward the north, later at Kyiv; Gomel/Belarus is not a Kyiv-axis launch site in geo.py",
+  "x": "☄ Вихід Балістики через Білорусь, Гомель"
  }
 ]
