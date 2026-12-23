@@ -259,5 +259,14 @@
   "got": "s",
   "why": "a recap in the past tense ('пройшла') a minute after the last strike, read as a launch; not vetoed, because 'пройшла' may also stand in a live course post",
   "x": "Балістика пройшла зі Смоленська над територією Білорусі на Київ."
+ },
+ {
+  "c": "kpszsu",
+  "i": 103858,
+  "t": "2026-12-10T18:47:40+00:00",
+  "want": "s",
+  "got": "n",
+  "why": "shelter call to Kyiv 30 s after 'Балістика курсом на Київ.'; the detector stays silent, as on the earlier 'Київ терміново в укриття' posts",
+  "x": "Київ, перебувайте в укриттях!"
  }
 ]

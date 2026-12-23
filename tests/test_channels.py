@@ -990,6 +990,50 @@ async def test_kpszsu_missile_is_dropped_while_cruise_leads():
     assert ctx.push.sent == []
 
 
+async def test_kpszsu_missile_is_dropped_after_its_own_kh22_kh32():
+    for mention, text in (
+        ("🚀Загроза застосування ракет Х-22/32 із літаків Ту-22М3 з північного напрямку",
+         "🚀Ще ракета на Київщину"),
+        ("✈ Ту-22М3 на пускових рубежах! Висока вірогідність пусків ракет Х-22/32!",
+         "🚀Ракета курсом на Київщину"),
+        ('✈ Зліт ще 2-х бортів Ту-22 із аеродрому "Оленья". Існує загроза пусків ракет X-32',
+         "🚀Ракети на Київщину з півночі!"),
+    ):
+        ctx = make_ctx(push_warnings=True)
+        await ctx.handle_message(KPSZSU, mention, T0)
+        await ctx.handle_message(KPSZSU, text, T0 + timedelta(minutes=5))
+        assert ctx.push.sent == [], (mention, text)
+
+
+async def test_kpszsu_missile_ignores_kh22_kh32_named_by_other_channels():
+    for source, mention, text in (
+        (ROCKETS, "2-4 ракети Х-22 на Наливайківку.", "🚀Ракета курсом на Київщину"),
+        (ROCKETS, "X-22 повз Білорусь на Наливайківку.", "🚀Ракети на Київщину з півночі!"),
+        (WAR, "❗️ 2х Х-32 повз Чернігів далі на Київське водосховище",
+         "🚀Ракети через Чернігівщину на Київщину!"),
+    ):
+        ctx = make_ctx(push_warnings=True)
+        await ctx.handle_message(source, mention, T0)
+        await ctx.handle_message(KPSZSU, text, T0 + timedelta(seconds=60))
+        assert ctx.push.sent == [text], (mention, text)
+
+
+async def test_kpszsu_ballistic_still_pushes_after_kh22():
+    # Only untyped missile posts are muted: a post naming ballistic still pushes,
+    # a ballistic threat still warns.
+    for text, severity in (
+        ("🚀Балістика на Київ!", "inbound"),
+        ("☄️ Загроза застосування балістичного озброєння з півночі.", "warning"),
+    ):
+        ctx = make_ctx(push_warnings=True)
+        await ctx.handle_message(
+            KPSZSU, "✈ Ту-22М3 на пускових рубежах! Висока вірогідність пусків ракет Х-22/32!",
+            T0)
+        await ctx.handle_message(KPSZSU, text, T0 + timedelta(seconds=60))
+        assert ctx.push.sent == [text], text
+        assert ctx.db.pushes[0][2] == severity, text
+
+
 async def test_cruise_missiles_never_push():
     ctx = make_ctx(push_warnings=True)
     await ctx.handle_message(ROCKETS, "Увага! Йдуть Іскандери крилаті схоже. До 5 штук!", T0)
