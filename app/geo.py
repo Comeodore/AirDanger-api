@@ -123,10 +123,11 @@ ELSEWHERE_PLACES = [
 TOWARD = r"(?:\bна|\bдо|\bпо|\bв\s+бік|\bу\s+бік|\bу\s+напрямку|\bв\s+напрямку|\bдалі)\s+"
 
 
+# "Вороніж" is also a town in Sumy oblast that drones pass: the city only as an origin.
 KYIV_AXIS_SITES = [
     r"\bбрянс[ьк]\w*", r"\bбрянщин\w*",
     r"\bкурс[ьк]\w*", r"\bкурьск\w*", r"\bкурщин\w*",
-    r"\bворонеж\w*", r"\bорл(а|і|ом)\b", r"\bшаталов\w*", r"\bсєщ\w*",
+    r"\bворонеж\w*", r"\b(?:з|із)\s+вороніж\w*", r"\bорл(а|і|ом)\b", r"\bшаталов\w*", r"\bсєщ\w*",
     r"\bкапустин\w*", r"\bсмоленс\w*", r"\bгомел\w*",
 ]
 

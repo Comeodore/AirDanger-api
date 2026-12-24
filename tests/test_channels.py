@@ -924,6 +924,7 @@ async def test_kpszsu_north_and_unnamed_ballistic_threats_are_quiet_warnings():
         "☄️ Загроза балістики (північ)",
         "☄️ Загроза застосування балістичного озброєння з півночі, сходу та південного сходу!",
         "☄️ Загроза застосування балістичного озброєння з курська та півдня.",
+        "☄️ Загроза застосування балістичного озброєння з Вороніжа",
         "☄️ Загроза застосування балістичного озброєння",
         "Загроза застосування балістичного озброєння.",
         "☄️ Загроза застосування балістичного озброєння для північних, центральних та східних областей!",
@@ -935,6 +936,22 @@ async def test_kpszsu_north_and_unnamed_ballistic_threats_are_quiet_warnings():
         await ctx.handle_message(KPSZSU, text, T0)
         assert ctx.push.sent == [text], text
         assert ctx.db.pushes[0][2] == "warning", text
+
+
+async def test_voronizh_is_a_launch_site_only_as_an_origin():
+    for text in ("Загроза балістики з Вороніжа", "☄ Вихід балістики з Вороніжа"):
+        ctx = make_ctx(push_warnings=True)
+        await ctx.handle_message(WAR, text, T0)
+        assert [p[2] for p in ctx.db.pushes] == ["warning"], text
+    # The town in Sumy oblast.
+    for text in (
+        "🏍 Сумщина: реактивний БпЛА повз Вороніж ➡️ у західному напрямку",
+        "🚀Балістична ракета через Вороніж!",
+        "🚀Балістична ракета повз Вороніж курсом на захід.",
+    ):
+        ctx = make_ctx(push_warnings=True)
+        await ctx.handle_message(KPSZSU, text, T0)
+        assert ctx.db.pushes == [], text
 
 
 async def test_kpszsu_south_east_and_regional_threats_stay_silent():
