@@ -9,7 +9,7 @@ Your job for every request: work out what each post in the window should have be
 The request JSON is in the prompt (root keeps the authoritative copy; `base` is the `origin/main` commit your checkout starts from).
 
 - `marks`: people pressed "Неверно" on feed entries and chose what it should have been. `marks[]` has the feed row (`push_id`, channel, `msg_id`, ts, type/severity, `pushed`, text), `expected`, and `model` of the device. Testers and Apple's review devices can mark too: a mark is a pointer to look at, not the truth. Review the whole `window` (marks ±3 h): almost every detector error since August sat within an hour of something it did fire, so misses around a marked row are what you are looking for too.
-- `daily`: review every post of the last 24 h (`window`), plus any `marks` the daily cap left behind.
+- `daily`: review every post of `window` (normally the last 24 h, longer after a missed run), plus any `marks` the daily cap left behind.
 - `remark`: the owner's comment (`remark.text`) on your earlier review `remark.for`. If `remark.branch` is set you are on that branch: rework it (rebase onto `main` if it moved: `git rebase main`), then propose again. Without a branch, it is a follow-up question or a new problem: answer it, fixing if needed.
 
 ## Where things are

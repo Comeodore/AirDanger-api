@@ -2,7 +2,7 @@
 """AirDanger review worker, root side (minipc, Python 3.10 stdlib only).
 
     review_ops.py enqueue-marks      marks waiting >= QUIET_MIN become one request per night
-    review_ops.py enqueue-daily      the past day becomes a "daily" request
+    review_ops.py enqueue-daily      everything since the last daily review becomes a "daily" request
     review_ops.py dispatch           one fresh Claude Code session per inbox request
     review_ops.py bot                Telegram long-poll: Выложить / Замечание / Закрыть / Откатить
     review_ops.py autoship <id>      ship a pending proposal now if it passes the auto-ship rule
@@ -59,6 +59,7 @@ QUIET_MIN = 10            # wait this long after the last mark: the owner may ma
 WINDOW_PAD = timedelta(hours=3)
 MAX_MARK_RUNS_PER_DAY = 6
 SESSION_TIMEOUT = "60m"
+DAILY_TRIES, DAILY_RETRY_SEC = 20, 30   # ~10 min for the API and its database to come up
 NO_SHIP_AFTER_ALERT = timedelta(minutes=60)
 # What a reviewed fix may touch. Anything else (API, push, edge, schema) is not a
 # detection fix and goes through the owner by hand.
@@ -274,14 +275,34 @@ def enqueue_marks(now: datetime | None = None) -> list[str]:
 def enqueue_daily(now: datetime | None = None) -> str:
     now = now or datetime.now(timezone.utc)
     rid = new_request_id("daily", now)
-    start = now - timedelta(hours=24)
+    # From the end of the last daily window, so a late or missed run leaves no gap.
+    last = load_state().get("daily_until")
+    start = parse_ts(last) if last else now - timedelta(hours=24)
     marks = [m for g in review_cli("pending") for m in g]  # left behind by the daily limit
     if marks:
         review_cli("take", rid, *(str(m["id"]) for m in marks))
     write_request({"id": rid, "kind": "daily", "created_at": now.isoformat(),
                    "window": {"from": start.isoformat(), "to": now.isoformat()},
                    "marks": marks})
+    edit_state(lambda st: st.__setitem__("daily_until", now.isoformat()))
     return rid
+
+
+def enqueue_daily_or_report(sleep=time.sleep) -> int:
+    """After a power cut the timer catches up seconds after boot, before the database
+    accepts connections: wait for it, and tell the owner if it never comes."""
+    for left in reversed(range(DAILY_TRIES)):
+        try:
+            log("queued", enqueue_daily())
+            return 0
+        except Exception as e:  # noqa: BLE001 — whatever it is, a silent miss is worse
+            log("enqueue-daily failed:", repr(e), (getattr(e, "stderr", "") or "")[-500:])
+            if left:
+                sleep(DAILY_RETRY_SEC)
+    send_report(settings(), "⚠️ AirDanger: ежедневный разбор не запустился, API или база не отвечают. "
+                            "Период не потеряется: его возьмёт следующий запуск.\n"
+                            "Запустить раньше, на minipc: systemctl start airdanger-review-daily")
+    return 1
 
 
 def prepare_checkout(branch: str | None) -> str:
@@ -896,7 +917,7 @@ def main(argv: list[str]) -> int:
             log("queued", rid)
         retry_auto_ships()
     elif cmd == "enqueue-daily":
-        log("queued", enqueue_daily())
+        return enqueue_daily_or_report()
     elif cmd == "dispatch":
         dispatch()
     elif cmd == "bot":

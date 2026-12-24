@@ -91,6 +91,60 @@ def test_the_daily_request_takes_marks_left_behind():
     assert fake.taken == [(rid, "7")]
 
 
+def _window(root, rid):
+    return json.loads((root / "inbox" / f"{rid}.json").read_text())["window"]
+
+
+def test_a_daily_review_starts_where_the_last_one_ended():
+    root = fresh(Fake())
+    first = ops.enqueue_daily(NOW)
+    assert _window(root, first) == {"from": (NOW - timedelta(hours=24)).isoformat(), "to": NOW.isoformat()}
+    late = NOW + timedelta(hours=27)  # the host was down at the usual time
+    assert _window(root, ops.enqueue_daily(late)) == {"from": NOW.isoformat(), "to": late.isoformat()}
+
+
+def _database_down(fake, times):
+    """The first `times` calls fail like `docker exec` while Postgres is starting up."""
+    calls = []
+
+    def review_cli(*args):
+        calls.append(args)
+        if len(calls) <= times:
+            raise subprocess.CalledProcessError(1, ["docker"], stderr="the database system is starting up")
+        return fake.review_cli(*args)
+
+    ops.review_cli = review_cli
+
+
+def test_the_daily_review_waits_for_the_database_after_a_reboot():
+    fake = Fake()
+    root = fresh(fake)
+    _database_down(fake, 2)
+    waits = []
+    assert ops.enqueue_daily_or_report(waits.append) == 0
+    assert waits == [ops.DAILY_RETRY_SEC] * 2
+    assert len(list((root / "inbox").glob("*-daily.json"))) == 1
+    assert fake.sent == []
+
+
+def test_a_daily_review_that_never_starts_is_reported_and_its_window_kept():
+    fake = Fake()
+    root = fresh(fake)
+    ops.save_state({"daily_until": NOW.isoformat()})
+    _database_down(fake, ops.DAILY_TRIES)
+    waits = []
+    real_settings, ops.settings = ops.settings, lambda: CONF
+    try:
+        assert ops.enqueue_daily_or_report(waits.append) == 1
+    finally:
+        ops.settings = real_settings
+    assert len(waits) == ops.DAILY_TRIES - 1
+    [(method, params)] = fake.sent
+    assert method == "sendMessage" and "не запустился" in params["text"]
+    assert not (root / "inbox").exists()
+    assert ops.load_state()["daily_until"] == NOW.isoformat()
+
+
 def test_only_the_owner_can_press_buttons():
     fake = Fake()
     fresh(fake)
