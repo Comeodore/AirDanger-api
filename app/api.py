@@ -43,6 +43,7 @@ class DeviceRegistration(BaseModel):
     critical_volume: float | None = CRITICAL_VOLUME
     la_start_token: str | None = LA_TOKEN
     la_update_token: str | None = LA_TOKEN
+    muted: bool | None = None
     model: str | None = Field(default=None, max_length=64)
     ios_version: str | None = Field(default=None, max_length=32)
 
@@ -84,10 +85,10 @@ async def register_device(body: DeviceRegistration, request: Request) -> dict:
         token, body.warnings, body.sound,
         _lower(body.la_start_token), _lower(body.la_update_token),
         body.critical, body.critical_volume, body.model, body.ios_version,
-        reviewer=reviewer,
+        reviewer=reviewer, muted=body.muted,
     )
-    logger.info("device registered %s… critical=%s model=%s ios=%s%s (%d total)",
-                token[:8], body.critical, body.model, body.ios_version,
+    logger.info("device registered %s… critical=%s muted=%s model=%s ios=%s%s (%d get pushes)",
+                token[:8], body.critical, body.muted, body.model, body.ios_version,
                 " reviewer (Apple network, no pushes)" if reviewer else "",
                 len(await ctx.db.tokens()))
     return {"ok": True}
@@ -103,6 +104,7 @@ class DevicePrefs(BaseModel):
     critical_volume: float | None = CRITICAL_VOLUME
     la_start_token: str | None = LA_TOKEN
     la_update_token: str | None = LA_TOKEN
+    muted: bool | None = None
 
 @router.patch("/devices/{token}", dependencies=[Depends(check_api_key)])
 async def update_device(
@@ -113,7 +115,7 @@ async def update_device(
     ctx = _ctx(request)
     if all(value is None for value in (
         body.warnings, body.sound, body.critical, body.critical_volume,
-        body.la_start_token, body.la_update_token,
+        body.la_start_token, body.la_update_token, body.muted,
     )):
         raise HTTPException(status_code=422, detail="nothing to update")
     if body.sound is not None and body.sound not in SOUND_CHOICES:
@@ -122,15 +124,15 @@ async def update_device(
     updated = await ctx.db.update_device_prefs(
         token, body.warnings, body.sound,
         _lower(body.la_start_token), _lower(body.la_update_token),
-        body.critical, body.critical_volume,
+        body.critical, body.critical_volume, muted=body.muted,
     )
     if not updated:
         raise HTTPException(status_code=404, detail="unknown device")
     logger.info(
-        "device %s… prefs: warnings=%s sound=%s critical=%s volume=%s "
+        "device %s… prefs: warnings=%s sound=%s critical=%s volume=%s muted=%s "
         "la_start=%s la_update=%s",
         token[:8], body.warnings, body.sound, body.critical, body.critical_volume,
-        bool(body.la_start_token), bool(body.la_update_token))
+        body.muted, bool(body.la_start_token), bool(body.la_update_token))
     return {"ok": True}
 
 @router.get("/alerts", dependencies=[Depends(check_api_key)])

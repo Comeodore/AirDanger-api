@@ -225,3 +225,85 @@ async def test_review_devices_get_no_pushes_and_cannot_mark_until_they_come_back
     assert await db.add_feedback(push_id, "bb" * 32, "siren") == "unknown device"
     await db.upsert_device("bb" * 32)
     assert sorted(d["token"] for d in await db.tokens()) == ["aa" * 32, "bb" * 32]
+
+
+LA_START, LA_UPDATE = "c1" * 40, "c2" * 40
+
+
+async def _senders(db) -> tuple[list[str], list[str], list[str]]:
+    """Every list a push or a Live Activity is sent to."""
+    return (sorted(d["token"] for d in await db.tokens()),
+            await db.la_start_tokens(), await db.la_update_tokens())
+
+
+async def test_a_device_is_not_muted_until_it_says_so(db):
+    await db.upsert_device("aa" * 32, la_start_token=LA_START, la_update_token=LA_UPDATE)
+    assert await db._pool.fetchval("SELECT muted FROM devices") is False
+    assert await _senders(db) == (["aa" * 32], [LA_START], [LA_UPDATE])
+
+
+async def test_a_muted_device_is_in_no_senders_list_and_back_once_unmuted(db):
+    await db.upsert_device("aa" * 32, la_start_token=LA_START, la_update_token=LA_UPDATE)
+    await db.upsert_device("bb" * 32)
+
+    assert await db.update_device_prefs("aa" * 32, muted=True) is True
+    assert await _senders(db) == (["bb" * 32], [], [])
+    assert await db.update_device_prefs("aa" * 32, muted=False) is True
+    assert await _senders(db) == (["aa" * 32, "bb" * 32], [LA_START], [LA_UPDATE])
+
+    await db.upsert_device("aa" * 32, muted=True)
+    assert await _senders(db) == (["bb" * 32], [], [])
+    await db.upsert_device("aa" * 32, muted=False)
+    assert await _senders(db) == (["aa" * 32, "bb" * 32], [LA_START], [LA_UPDATE])
+
+
+async def test_a_call_without_the_mute_switch_keeps_the_stored_value(db):
+    await db.upsert_device("aa" * 32, muted=True)
+    await db.upsert_device("aa" * 32, model="iPhone17,1")
+    assert await db.update_device_prefs("aa" * 32, warnings=False) is True
+    assert await db.tokens() == []
+
+    await db.update_device_prefs("aa" * 32, muted=False)
+    await db.upsert_device("aa" * 32)
+    assert await db.update_device_prefs("aa" * 32, sound="pulse.caf") is True
+    assert [d["token"] for d in await db.tokens()] == ["aa" * 32]
+
+
+async def test_the_edge_stops_seeing_a_device_muted_through_the_api(db):
+    from types import SimpleNamespace
+
+    import httpx
+    from fastapi import FastAPI
+
+    from app.api import router
+
+    class AcceptingPush:
+        async def token_is_usable(self, token):
+            return True
+
+    app = FastAPI()
+    app.include_router(router)
+    app.state.ctx = SimpleNamespace(
+        config=SimpleNamespace(api_key=None, edge_key="edge-secret"),
+        db=db, push=AcceptingPush(), edge_seen_at=None,
+    )
+    token = "aa" * 32
+
+    async def edge_tokens(http) -> list[str]:
+        response = await http.get("/edge/devices", headers={"x-edge-key": "edge-secret"})
+        return [d["token"] for d in response.json()["devices"]]
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                 base_url="http://test") as http:
+        assert (await http.post("/devices", json={"token": token})).status_code == 200
+        assert await edge_tokens(http) == [token]
+        assert (await http.patch(f"/devices/{token}", json={"muted": True})).status_code == 200
+        assert await edge_tokens(http) == []
+        assert (await http.post("/devices", json={"token": token})).status_code == 200
+        assert await edge_tokens(http) == []
+        assert (await http.post("/devices", json={"token": token, "muted": False})).status_code == 200
+        assert await edge_tokens(http) == [token]
+        assert (await http.post("/devices", json={"token": token, "muted": True})).status_code == 200
+        assert await edge_tokens(http) == []
+        assert (await http.patch(f"/devices/{token}", json={"muted": False})).status_code == 200
+        assert await edge_tokens(http) == [token]

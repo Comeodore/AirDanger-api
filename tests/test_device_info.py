@@ -12,12 +12,14 @@ class RecordingDB:
     def __init__(self) -> None:
         self.upserts: list[tuple] = []
         self.reviewers: list[bool] = []
+        self.muted: list[bool | None] = []
 
     async def upsert_device(self, token, warnings=None, sound=None, la_start_token=None,
                             la_update_token=None, critical=None, critical_volume=None,
-                            model=None, ios_version=None, reviewer=False):
+                            model=None, ios_version=None, reviewer=False, muted=None):
         self.upserts.append((token, model, ios_version))
         self.reviewers.append(reviewer)
+        self.muted.append(muted)
 
     async def tokens(self):
         return [{"token": TOKEN}]
@@ -54,6 +56,14 @@ async def test_older_builds_without_device_info_still_register():
     response = await post(app, {"token": TOKEN})
     assert response.status_code == 200
     assert db.upserts == [(TOKEN, None, None)]
+
+
+async def test_registration_carries_the_mute_switch_and_older_builds_leave_it_alone():
+    app, db = make_app()
+    for body in ({"token": TOKEN, "muted": True}, {"token": TOKEN, "muted": False},
+                 {"token": TOKEN}):
+        assert (await post(app, body)).status_code == 200
+    assert db.muted == [True, False, None]
 
 
 async def test_an_oversized_model_is_rejected():

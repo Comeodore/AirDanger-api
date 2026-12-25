@@ -24,6 +24,10 @@ ALTER TABLE devices ADD COLUMN IF NOT EXISTS ios_version TEXT;
 -- latest registration, so a real device that once came through Apple recovers.
 ALTER TABLE devices ADD COLUMN IF NOT EXISTS reviewer BOOLEAN NOT NULL DEFAULT false;
 
+-- The app's master switch: a muted device stays registered (so one PATCH brings it
+-- back) but is left out of every send: pushes, critical alerts, all clear, Live Activity.
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS muted BOOLEAN NOT NULL DEFAULT false;
+
 CREATE TABLE IF NOT EXISTS pushes (
     id        BIGSERIAL PRIMARY KEY,
     channel   TEXT NOT NULL,

@@ -25,16 +25,17 @@ class Database:
         la_start_token: str | None = None, la_update_token: str | None = None,
         critical: bool | None = None, critical_volume: float | None = None,
         model: str | None = None, ios_version: str | None = None,
-        reviewer: bool = False,
+        reviewer: bool = False, muted: bool | None = None,
     ) -> None:
         await self._pool.execute(
             """INSERT INTO devices (token, updated_at, warnings, sound,
                                     la_start_token, la_update_token,
                                     critical, critical_volume, model, ios_version,
-                                    reviewer)
+                                    reviewer, muted)
                VALUES ($1, now(), coalesce($2, true), coalesce($3, 'alert.caf'), $4, $5,
                        coalesce($6::boolean, false),
-                       coalesce($7::double precision, 1), $8, $9, $10)
+                       coalesce($7::double precision, 1), $8, $9, $10,
+                       coalesce($11::boolean, false))
                ON CONFLICT (token) DO UPDATE SET
                    updated_at = now(),
                    warnings = coalesce($2, devices.warnings),
@@ -46,15 +47,17 @@ class Database:
                                               devices.critical_volume),
                    model = coalesce($8, devices.model),
                    ios_version = coalesce($9, devices.ios_version),
-                   reviewer = $10""",
+                   reviewer = $10,
+                   muted = coalesce($11::boolean, devices.muted)""",
             token, warnings, sound, la_start_token, la_update_token,
-            critical, critical_volume, model, ios_version, reviewer,
+            critical, critical_volume, model, ios_version, reviewer, muted,
         )
 
     async def update_device_prefs(
         self, token: str, warnings: bool | None = None, sound: str | None = None,
         la_start_token: str | None = None, la_update_token: str | None = None,
         critical: bool | None = None, critical_volume: float | None = None,
+        muted: bool | None = None,
     ) -> bool:
         result = await self._pool.execute(
             """UPDATE devices SET
@@ -64,22 +67,25 @@ class Database:
                    la_update_token = coalesce($5, la_update_token),
                    critical = coalesce($6::boolean, critical),
                    critical_volume = coalesce($7::double precision, critical_volume),
+                   muted = coalesce($8::boolean, muted),
                    updated_at = now()
                WHERE token = $1""",
             token, warnings, sound, la_start_token, la_update_token,
-            critical, critical_volume,
+            critical, critical_volume, muted,
         )
         return result == "UPDATE 1"
 
     async def la_start_tokens(self) -> list[str]:
         rows = await self._pool.fetch(
-            "SELECT DISTINCT la_start_token FROM devices WHERE la_start_token IS NOT NULL"
+            "SELECT DISTINCT la_start_token FROM devices "
+            "WHERE la_start_token IS NOT NULL AND NOT muted"
         )
         return [row["la_start_token"] for row in rows]
 
     async def la_update_tokens(self) -> list[str]:
         rows = await self._pool.fetch(
-            "SELECT DISTINCT la_update_token FROM devices WHERE la_update_token IS NOT NULL"
+            "SELECT DISTINCT la_update_token FROM devices "
+            "WHERE la_update_token IS NOT NULL AND NOT muted"
         )
         return [row["la_update_token"] for row in rows]
 
@@ -101,9 +107,10 @@ class Database:
         )
 
     async def tokens(self) -> list[dict]:
+        """The devices that get pushes: not Apple's review devices, not muted ones."""
         rows = await self._pool.fetch(
             "SELECT token, warnings, sound, critical, critical_volume, model, ios_version "
-            "FROM devices WHERE NOT reviewer"
+            "FROM devices WHERE NOT reviewer AND NOT muted"
         )
         return [dict(row) for row in rows]
 

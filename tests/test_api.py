@@ -14,6 +14,7 @@ class FakeDB:
         self.rows = rows
         self.calls: list[tuple] = []
         self.prefs: list[tuple] = []
+        self.muted: list[bool | None] = []
         self.known = set(known_tokens)
         self.feedback: dict[tuple, str] = {}
         self.taken: set[tuple] = set()
@@ -27,9 +28,10 @@ class FakeDB:
 
     async def update_device_prefs(self, token, warnings=None, sound=None,
                                   la_start_token=None, la_update_token=None,
-                                  critical=None, critical_volume=None):
+                                  critical=None, critical_volume=None, muted=None):
         self.prefs.append((token, warnings, sound, la_start_token, la_update_token,
                            critical, critical_volume))
+        self.muted.append(muted)
         return token in self.known
 
     async def add_feedback(self, push_id, token, expected):
@@ -233,6 +235,28 @@ async def test_live_activity_tokens_are_stored_via_patch():
     assert app.state.ctx.db.prefs == [
         (token, None, None, la_token.lower(), la_token.lower(), None, None),
     ]
+
+
+async def test_a_device_is_muted_and_unmuted_through_its_prefs():
+    token = "aa" * 32
+    app = make_app([], known_tokens=(token,))
+    async with make_client(app) as client:
+        for body in ({"muted": True}, {"muted": False}):
+            assert (await client.patch(f"/devices/{token}", json=body)).status_code == 200
+        assert (await client.patch(
+            f"/devices/{token}", json={"muted": "maybe"},
+        )).status_code == 422
+    assert app.state.ctx.db.muted == [True, False]
+
+
+async def test_prefs_without_the_mute_switch_leave_it_alone():
+    token = "aa" * 32
+    app = make_app([], known_tokens=(token,))
+    async with make_client(app) as client:
+        assert (await client.patch(
+            f"/devices/{token}", json={"warnings": False},
+        )).status_code == 200
+    assert app.state.ctx.db.muted == [None]
 
 
 async def test_alerts_pass_through_pushed_message_id_and_review():
