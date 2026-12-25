@@ -1025,6 +1025,31 @@ async def test_rocketskyiv_intel_news_that_is_not_a_warning_stays_silent():
         assert ctx.push.sent == [], text
 
 
+TOLD_YOU_SO = (
+    (ROCKETS, "Криють балістикою. Я вас попереджав про 72 години."),
+    (ROCKETS, "Я вас попереджав про 72 години."),
+    (ROCKETS, "Ми ж вас попереджали: балістика на Київ."),
+    (WAR, "‼️ Київ — спуск балістики! Ми попереджали."),
+    (KPSZSU, "Ракета на Київ! Я попереджала."),
+)
+
+
+async def test_a_told_you_so_is_commentary_on_every_channel():
+    for channel, text in TOLD_YOU_SO:
+        ctx = make_ctx(push_warnings=True)
+        await ctx.handle_message(channel, text, T0)
+        assert ctx.push.sent == [], text
+        assert ctx.db.pushes == [], text
+
+
+async def test_a_warning_from_someone_else_is_not_a_told_you_so():
+    for text in ("ГУР попереджає про удар цієї ночі.",
+                 "Розвідка попереджала про удар цієї ночі."):
+        ctx = make_ctx(push_warnings=True)
+        await ctx.handle_message(ROCKETS, text, T0)
+        assert [p[2] for p in ctx.db.pushes] == ["warning"], text
+
+
 async def test_a_rocketskyiv_live_call_is_still_a_siren():
     for text in ("Балістика на Київ/передмістя.", "Циркони на Трипілля/ТеЦ-5."):
         ctx = make_ctx()

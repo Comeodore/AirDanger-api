@@ -145,6 +145,10 @@ IGNORE = [
 MAX_LEN = 160
 
 
+# "Я вас попереджав", "ми ж попереджали": the author looks back at an own warning.
+TOLD_YOU_SO = r"\b(?:я|ми)\s+(?:\w+\s+){0,2}попереджа(?:в|ла|ли)\b"
+
+
 BACKEND_VETO = [
     r"\bнічого\b",
     r"\bнемає\b",
@@ -217,6 +221,7 @@ BACKEND_VETO = [
     r"\bзміг\w*\s+(?:\w+\s+){0,2}попередит\w*",
     r"\bзапас\w*",
     r"\b(?:ви|від)стріл\w*\s+(?:всі|усі|весь|вс[еі]х)\b",
+    TOLD_YOU_SO,
 ]
 
 
@@ -379,6 +384,7 @@ INTEL_VETO = [
     r"\bминулого\s+разу\b",
     r"\bзнят\w+",
     r"\bвідбій\b",
+    TOLD_YOU_SO,
 ]
 
 
