@@ -3,7 +3,6 @@ from datetime import timedelta
 from test_pipeline import T0, make_ctx
 
 
-NEBO = "kyiv_nebo"
 WAR = "war_monitor"
 KPSZSU = "kpszsu"
 ROCKETS = "rocketskyiv"
@@ -11,25 +10,25 @@ ROCKETS = "rocketskyiv"
 
 async def test_the_fastest_channel_wins_and_the_rest_are_one_stream():
     ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Балістика на Київ", T0)
+    await ctx.handle_message(ROCKETS, "Балістика на Київ", T0)
     await ctx.handle_message(WAR, "‼️ Київ — спуск балістики!", T0)
     await ctx.handle_message(WAR, "‼️ Київ — спуск балістики! Друга",
                              T0 + timedelta(seconds=20))
-    await ctx.handle_message(NEBO, "Ще балістика", T0 + timedelta(seconds=118))
+    await ctx.handle_message(ROCKETS, "Ще балістика", T0 + timedelta(seconds=118))
     assert ctx.push.sent == ["Балістика на Київ"]
 
 
 async def test_a_launch_is_still_announced_after_the_burst_ends():
     ctx = make_ctx()
     await ctx.handle_message(WAR, "‼️ Київ — спуск балістики!", T0)
-    await ctx.handle_message(NEBO, "Балістика на Київ", T0 + timedelta(seconds=121))
+    await ctx.handle_message(ROCKETS, "Балістика на Київ", T0 + timedelta(seconds=121))
     assert len(ctx.push.sent) == 2
 
 
 async def test_a_launch_breaks_the_cooldown_a_warning_started():
     ctx = make_ctx(push_warnings=True)
     await ctx.handle_message(WAR, "🟣 Загроза балістики з Брянська. Увага.", T0)
-    await ctx.handle_message(NEBO, "Ціль на Київ", T0 + timedelta(seconds=30))
+    await ctx.handle_message(ROCKETS, "Ціль на Київ", T0 + timedelta(seconds=30))
     assert len(ctx.push.sent) == 2
     await ctx.handle_message(WAR, "‼️ Київ — спуск балістики! Друга",
                              T0 + timedelta(seconds=45))
@@ -39,7 +38,7 @@ async def test_a_launch_breaks_the_cooldown_a_warning_started():
 async def test_escalation_can_be_switched_off():
     ctx = make_ctx(push_warnings=True, push_escalation=False)
     await ctx.handle_message(WAR, "🟣 Загроза балістики з Брянська. Увага.", T0)
-    await ctx.handle_message(NEBO, "Ціль на Київ", T0 + timedelta(seconds=30))
+    await ctx.handle_message(ROCKETS, "Ціль на Київ", T0 + timedelta(seconds=30))
     assert len(ctx.push.sent) == 1
 
 
@@ -153,9 +152,9 @@ async def test_war_monitor_all_clear_is_silent_but_reopens_the_alarm():
 
 async def test_all_clear_closes_the_context_for_telegraphic_follow_ups():
     ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Загроза балістики з Брянська", T0)
-    await ctx.handle_message(NEBO, "Вже все", T0 + timedelta(minutes=1))
-    await ctx.handle_message(NEBO, "Підлітають", T0 + timedelta(minutes=5))
+    await ctx.handle_message(ROCKETS, "Загроза балістики з Брянська", T0)
+    await ctx.handle_message(ROCKETS, "Вже все", T0 + timedelta(minutes=1))
+    await ctx.handle_message(ROCKETS, "Підлітають", T0 + timedelta(minutes=5))
     assert ctx.push.sent == []
 
 
@@ -168,32 +167,32 @@ async def test_far_kyiv_oblast_alone_does_not_wake_the_city():
 
 async def test_watching_a_real_launch_still_counts_as_inbound():
     ctx = make_ctx(push_warnings=False)
-    await ctx.handle_message(NEBO, "Знову є виходи з Брянська, слідкуємо", T0)
+    await ctx.handle_message(ROCKETS, "Знову є виходи з Брянська, слідкуємо", T0)
     assert ctx.push.sent == ["Знову є виходи з Брянська, слідкуємо"]
 
 
 async def test_a_kyiv_channel_still_hears_launches_from_the_south():
     ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(NEBO, "Загроза Цирконів з Криму", T0)
+    await ctx.handle_message(ROCKETS, "Загроза Цирконів з Криму", T0)
     assert len(ctx.push.sent) == 1
 
 
 async def test_drone_traffic_elsewhere_does_not_mute_another_channel():
     ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Загроза балістики з Брянська", T0)
+    await ctx.handle_message(ROCKETS, "Загроза балістики з Брянська", T0)
     await ctx.handle_message(
         WAR, "🅿️ 4х реактивних БпЛА у напрямку Одеса / порт.",
         T0 + timedelta(minutes=1),
     )
-    await ctx.handle_message(NEBO, "Підлітають до нас", T0 + timedelta(minutes=3))
+    await ctx.handle_message(ROCKETS, "Підлітають до нас", T0 + timedelta(minutes=3))
     assert ctx.push.sent == ["Підлітають до нас"]
 
 
-async def test_war_monitor_launch_opens_nebo_bare_window():
+async def test_war_monitor_launch_opens_another_channels_bare_window():
     ctx = make_ctx()
     await ctx.handle_message(WAR, "☄ Вихід у напрямку Києва", T0)
     ctx.push.sent.clear()
-    await ctx.handle_message(NEBO, "Підлітають до нас", T0 + timedelta(minutes=3))
+    await ctx.handle_message(ROCKETS, "Підлітають до нас", T0 + timedelta(minutes=3))
     assert ctx.push.sent == ["Підлітають до нас"]
 
 
@@ -204,7 +203,7 @@ async def test_drone_context_alone_does_not_open_bare():
         "⚠️ 10х БпЛА з Чернігівщини на Броварський район Київщини у напрямку Києва.",
         T0,
     )
-    await ctx.handle_message(NEBO, "Підлітають", T0 + timedelta(minutes=1))
+    await ctx.handle_message(ROCKETS, "Підлітають", T0 + timedelta(minutes=1))
     assert ctx.push.sent == []
 
 
@@ -214,33 +213,33 @@ async def test_all_clear_on_war_monitor_closes_the_bare_window():
     ctx.push.sent.clear()
     await ctx.handle_message(WAR, "⚪️ Відбій загрози балістики.",
                              T0 + timedelta(minutes=1))
-    await ctx.handle_message(NEBO, "Підлітають", T0 + timedelta(minutes=3))
+    await ctx.handle_message(ROCKETS, "Підлітають", T0 + timedelta(minutes=3))
     assert ctx.push.sent == []
 
 
 async def test_all_clear_on_one_channel_closes_the_other_channels_window():
     ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Загроза балістики з Брянська", T0)
+    await ctx.handle_message(ROCKETS, "Загроза балістики з Брянська", T0)
     await ctx.handle_message(WAR, "⚪️ Відбій загрози балістики.",
                              T0 + timedelta(minutes=1))
-    await ctx.handle_message(NEBO, "Підлітають", T0 + timedelta(minutes=3))
+    await ctx.handle_message(ROCKETS, "Підлітають", T0 + timedelta(minutes=3))
     assert ctx.push.sent == []
 
 
 async def test_all_clear_about_another_city_keeps_the_kyiv_window():
     ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Загроза балістики з Брянська", T0)
+    await ctx.handle_message(ROCKETS, "Загроза балістики з Брянська", T0)
     await ctx.handle_message(WAR, "⚪️ Відбій загрози БпЛА по Харкову.",
                              T0 + timedelta(minutes=1))
-    await ctx.handle_message(NEBO, "Підлітають до нас", T0 + timedelta(minutes=3))
+    await ctx.handle_message(ROCKETS, "Підлітають до нас", T0 + timedelta(minutes=3))
     assert ctx.push.sent == ["Підлітають до нас"]
 
 
 async def test_no_launches_report_is_not_an_alert():
     ctx = make_ctx()
     await ctx.handle_message(WAR, "Без виходів балістики на Київ.", T0)
-    await ctx.handle_message(NEBO, "Загроза балістики з Брянська", T0)
-    await ctx.handle_message(NEBO, "Наразі без пусків", T0 + timedelta(minutes=1))
+    await ctx.handle_message(ROCKETS, "Загроза балістики з Брянська", T0)
+    await ctx.handle_message(ROCKETS, "Наразі без пусків", T0 + timedelta(minutes=1))
     await ctx.handle_message(WAR, "Без виходів балістики на Київ.",
                              T0 + timedelta(minutes=2))
     assert ctx.push.sent == []
@@ -248,7 +247,7 @@ async def test_no_launches_report_is_not_an_alert():
 
 async def test_target_toward_kyiv_pushes_without_any_context():
     ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Ціль в бік Києва", T0)
+    await ctx.handle_message(ROCKETS, "Ціль в бік Києва", T0)
     assert ctx.push.sent == ["Ціль в бік Києва"]
 
 
@@ -260,12 +259,12 @@ async def test_misspelled_zircon_launch_on_war_monitor_pushes():
 
 async def test_bryansk_continuations_stay_inbound_inside_context():
     ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Балістика на Київ", T0)
+    await ctx.handle_message(ROCKETS, "Балістика на Київ", T0)
     ctx.push.sent.clear()
-    await ctx.handle_message(NEBO, "З Брянська летять також",
+    await ctx.handle_message(ROCKETS, "З Брянська летять також",
                              T0 + timedelta(seconds=125))
-    await ctx.handle_message(NEBO, "Ще з Брянська", T0 + timedelta(seconds=250))
-    await ctx.handle_message(NEBO, "Ще ціль з Брянська", T0 + timedelta(seconds=380))
+    await ctx.handle_message(ROCKETS, "Ще з Брянська", T0 + timedelta(seconds=250))
+    await ctx.handle_message(ROCKETS, "Ще ціль з Брянська", T0 + timedelta(seconds=380))
     assert ctx.push.sent == [
         "З Брянська летять також", "Ще з Брянська", "Ще ціль з Брянська",
     ]
@@ -273,11 +272,11 @@ async def test_bryansk_continuations_stay_inbound_inside_context():
 
 async def test_hypothetical_launches_from_a_site_stay_silent():
     ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Балістика на Київ", T0)
+    await ctx.handle_message(ROCKETS, "Балістика на Київ", T0)
     ctx.push.sent.clear()
-    await ctx.handle_message(NEBO, "Ще можуть бути пуски, поки не висовуйтеся",
+    await ctx.handle_message(ROCKETS, "Ще можуть бути пуски, поки не висовуйтеся",
                              T0 + timedelta(seconds=125))
-    await ctx.handle_message(NEBO, "Може бути пуск", T0 + timedelta(seconds=250))
+    await ctx.handle_message(ROCKETS, "Може бути пуск", T0 + timedelta(seconds=250))
     assert ctx.push.sent == []
 
 
@@ -378,110 +377,18 @@ async def test_explosion_reports_stay_silent_even_with_warnings_on():
     assert ctx.push.sent == []
 
 
-async def test_a_bare_target_on_nebo_pushes_without_context():
-    ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Ціль", T0)
-    assert ctx.push.sent == ["Ціль"]
-    assert ctx.db.pushes == [(NEBO, "ballistic", "inbound", "Ціль", True)]
-
-
-async def test_a_bare_target_opens_the_window_for_later_follow_ups():
-    ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Ціль", T0)
-    ctx.push.sent.clear()
-    await ctx.handle_message(NEBO, "Підлітають до Києва", T0 + timedelta(seconds=125))
-    assert ctx.push.sent == ["Підлітають до Києва"]
-
-
-async def test_a_bare_target_after_the_all_clear_still_pushes():
-    ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Загроза балістики з Брянська", T0)
-    await ctx.handle_message(NEBO, "Відбій", T0 + timedelta(minutes=1))
-    await ctx.handle_message(NEBO, "Ще цілі", T0 + timedelta(minutes=5))
-    assert ctx.push.sent == ["Ще цілі"]
-
-
-MONIT = "kyiv_m0nitoring"
-
-
-async def test_a_launch_call_on_m0nitoring_pushes():
-    ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(MONIT, "Вихід балістики з Брянска.", T0)
-    assert ctx.push.sent == ["Вихід балістики з Брянска."]
-    assert ctx.db.pushes == [
-        (MONIT, "ballistic", "warning", "Вихід балістики з Брянска.", True),
-    ]
-
-
-async def test_m0nitoring_sirens_only_once_kyiv_is_named():
-    ctx = make_ctx()
-    await ctx.handle_message(MONIT, "Балістика на Київ/передмістя.", T0)
-    assert ctx.db.pushes == [
-        (MONIT, "ballistic", "inbound", "Балістика на Київ/передмістя.", True),
-    ]
-
-
 async def test_a_kyiv_district_counts_as_naming_kyiv():
     for text in ("Спуск на Позняки", "Циркон на Троєщину", "Балістика на Оболонь"):
         ctx = make_ctx()
-        await ctx.handle_message(MONIT, text, T0)
+        await ctx.handle_message(KPSZSU, text, T0)
         assert ctx.db.pushes[0][2] == "inbound", text
-
-
-async def test_m0nitoring_takes_the_slot_when_it_is_first():
-    ctx = make_ctx()
-    await ctx.handle_message(MONIT, "Балістика на Київ/передмістя.", T0)
-    await ctx.handle_message(NEBO, "Цілі на Київ з Брянська",
-                             T0 + timedelta(seconds=58))
-    assert ctx.push.sent == ["Балістика на Київ/передмістя."]
-
-
-async def test_m0nitoring_warnings_and_launches_share_one_stream():
-    ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(MONIT, "Загроза балістики з Курська.", T0)
-    await ctx.handle_message(NEBO, "Ціль з Курська", T0 + timedelta(seconds=17))
-    assert ctx.push.sent == ["Загроза балістики з Курська."]
-
-
-NOT_A_LAUNCH_ON_MONIT0RING = (
-    "Не фіксую ракет до нас.",
-    "Активність літаків, флоту, ОТРК - не фіксую.",
-    "Без балістичних ракет наразі.",
-    "Загроза балістики з Воронежа.\n\nUPD: Не по нам.",
-    "Розвідспільнота США дала попередженння тільки що.\n\n"
-    "25 балістичних ракет/цирконів протягом 48 годин.",
-    "❗️Надійшла інформація про ймовірне застосування КР Іскандер-К під ранок.",
-    "По плану противника який перехопила наша розвідка:\n\n12 Іскандерів.",
-    "❗️Ураження установки С-400 в Брянській області, "
-    "яка регулярно наносить удари по столиці.",
-    "❗️❗️Увага\n\nВорог збільшив кількість установок Іскандер-М "
-    "в Брянській області.",
-    "❗️Військові будуть знищувати пускові установки балістики, — Зеленський",
-    "1 серпня...\nКиїв же приготувався до осінньо-зимової кампанії "
-    "100+ балістичних ракет щомісяця по ТЕЦкам ??",
-    "✍🏼 -2 Іскандера з Брянска, а також -2/3 Циркона з Курська.",
-)
-
-
-async def test_m0nitoring_news_and_negations_stay_silent():
-    for text in NOT_A_LAUNCH_ON_MONIT0RING:
-        ctx = make_ctx(push_warnings=True)
-        await ctx.handle_message(MONIT, text, T0)
-        assert ctx.push.sent == [], text
-        assert ctx.db.pushes == [], text
-
-
-async def test_the_m0nitoring_veto_does_not_reach_other_channels():
-    ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(WAR, "☄ Вихід балістики Брянськ", T0)
-    assert ctx.push.sent == ["☄ Вихід балістики Брянськ"]
 
 
 async def test_a_warning_opens_the_bare_target_window():
     ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(NEBO, "Загроза балістики з Курська", T0)
+    await ctx.handle_message(ROCKETS, "Загроза балістики з Курська", T0)
     ctx.push.sent.clear()
-    await ctx.handle_message(NEBO, "Підлітає до нас", T0 + timedelta(minutes=4))
+    await ctx.handle_message(ROCKETS, "Підлітає до нас", T0 + timedelta(minutes=4))
     assert ctx.push.sent == ["Підлітає до нас"]
 
 
@@ -496,20 +403,20 @@ FORECASTS = (
 async def test_a_forecast_is_pushed_as_a_warning_but_opens_no_window():
     for text in FORECASTS:
         ctx = make_ctx(push_warnings=True)
-        await ctx.handle_message(NEBO, text, T0)
+        await ctx.handle_message(ROCKETS, text, T0)
         assert ctx.push.sent == [text], text
         assert ctx.db.pushes[0][2] == "warning", text
-        await ctx.handle_message(NEBO, "Підлітає до нас", T0 + timedelta(minutes=4))
+        await ctx.handle_message(ROCKETS, "Підлітає до нас", T0 + timedelta(minutes=4))
         assert ctx.push.sent == [text], text
 
 
 async def test_a_forecast_does_not_carry_a_donetsk_wave_onto_kyiv():
     ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(NEBO, FORECASTS[1], T0)
+    await ctx.handle_message(ROCKETS, FORECASTS[1], T0)
     await ctx.handle_message(
-        MONIT, "4-5 їх. Покидають нас в напрямку Житомира.", T0 + timedelta(minutes=1))
+        ROCKETS, "4-5 їх. Покидають нас в напрямку Житомира.", T0 + timedelta(minutes=1))
     await ctx.handle_message(
-        MONIT,
+        ROCKETS,
         "Ще з Донецька вилетіли до нас до 5шт. Ці з високою долею ймовірності "
         "будуть на Київ летіть(як мінімум маршрут звичний зараз).",
         T0 + timedelta(minutes=3))
@@ -518,29 +425,20 @@ async def test_a_forecast_does_not_carry_a_donetsk_wave_onto_kyiv():
 
 async def test_a_launch_from_donetsk_is_a_drone_even_inside_a_live_window():
     ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(MONIT, "Загроза балістики з Курська.", T0)
+    await ctx.handle_message(ROCKETS, "Загроза балістики з Курська.", T0)
     ctx.push.sent.clear()
     await ctx.handle_message(
-        MONIT, "Ще з Донецька вилетіли до нас до 5шт.", T0 + timedelta(minutes=2))
+        ROCKETS, "Ще з Донецька вилетіли до нас до 5шт.", T0 + timedelta(minutes=2))
     assert ctx.push.sent == []
-    await ctx.handle_message(NEBO, "Підлітає до нас", T0 + timedelta(minutes=3))
+    await ctx.handle_message(ROCKETS, "Підлітає до нас", T0 + timedelta(minutes=3))
     assert ctx.push.sent == []
-
-
-async def test_a_live_strike_with_an_hour_count_still_opens_the_window():
-    ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(
-        MONIT, "Криють балістикою. Я вас попереджав про 72 години.", T0)
-    ctx.push.sent.clear()
-    await ctx.handle_message(NEBO, "Підлітає до нас", T0 + timedelta(minutes=3))
-    assert ctx.push.sent == ["Підлітає до нас"]
 
 
 async def test_a_new_one_is_a_drone_continuation_not_a_ballistic_target():
     ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(NEBO, "Загроза балістики з Курська", T0)
+    await ctx.handle_message(ROCKETS, "Загроза балістики з Курська", T0)
     ctx.push.sent.clear()
-    await ctx.handle_message(NEBO, "Новий підлітає до Троєщини",
+    await ctx.handle_message(ROCKETS, "Новий підлітає до Троєщини",
                              T0 + timedelta(minutes=2))
     assert ctx.push.sent == []
     assert [row[3] for row in ctx.db.pushes] == ["Загроза балістики з Курська"]
@@ -548,87 +446,31 @@ async def test_a_new_one_is_a_drone_continuation_not_a_ballistic_target():
 
 async def test_a_new_one_does_not_ride_a_confirmed_launch_either():
     ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Балістика на Київ", T0)
+    await ctx.handle_message(ROCKETS, "Балістика на Київ", T0)
     ctx.push.sent.clear()
-    await ctx.handle_message(NEBO, "Новий підлітає до Троєщини",
+    await ctx.handle_message(ROCKETS, "Новий підлітає до Троєщини",
                              T0 + timedelta(minutes=4))
     assert ctx.push.sent == []
 
 
 async def test_a_new_one_marks_the_drone_sky():
     ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(NEBO, "Загроза балістики з Курська", T0)
-    await ctx.handle_message(NEBO, "Новий підлітає до Броварів",
+    await ctx.handle_message(ROCKETS, "Загроза балістики з Курська", T0)
+    await ctx.handle_message(ROCKETS, "Новий підлітає до Броварів",
                              T0 + timedelta(minutes=1))
     ctx.push.sent.clear()
-    await ctx.handle_message(NEBO, "Підлітає", T0 + timedelta(minutes=4))
+    await ctx.handle_message(ROCKETS, "Підлітає", T0 + timedelta(minutes=4))
     assert ctx.push.sent == []
-
-
-async def test_a_series_word_with_a_target_is_still_ballistic():
-    ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Балістика на Київ", T0)
-    ctx.push.sent.clear()
-    await ctx.handle_message(NEBO, "Ще нові цілі", T0 + timedelta(minutes=4))
-    assert ctx.push.sent == ["Ще нові цілі"]
 
 
 async def test_a_warning_after_a_launch_keeps_the_window_open():
     ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(NEBO, "Балістика на Київ", T0)
-    await ctx.handle_message(NEBO, "Загроза балістики з Курська",
+    await ctx.handle_message(ROCKETS, "Балістика на Київ", T0)
+    await ctx.handle_message(ROCKETS, "Загроза балістики з Курська",
                              T0 + timedelta(minutes=1))
     ctx.push.sent.clear()
-    await ctx.handle_message(NEBO, "Підлітають, лівий берег", T0 + timedelta(minutes=4))
+    await ctx.handle_message(ROCKETS, "Підлітають, лівий берег", T0 + timedelta(minutes=4))
     assert ctx.push.sent == ["Підлітають, лівий берег"]
-
-
-async def test_drone_recon_wording_is_not_a_ballistic_target():
-    ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(NEBO, "Маневрують, розвідують, шукають цілі", T0)
-    assert ctx.push.sent == []
-    assert ctx.db.pushes == []
-
-
-async def test_recon_wording_still_needs_a_confirmed_launch():
-    ctx = make_ctx()
-    for text in ("Дрони маневрують, ціль над Оболонню",
-                 "Розвідують, шукають цілі"):
-        ctx = make_ctx()
-        await ctx.handle_message(NEBO, text, T0)
-        assert ctx.push.sent == [], text
-
-
-async def test_a_plain_target_on_nebo_is_untouched_by_the_recon_guard():
-    ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Ціль", T0)
-    assert ctx.push.sent == ["Ціль"]
-    ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(NEBO, "Ціль з Курська", T0)
-    assert ctx.push.sent == ["Ціль з Курська"]
-    assert ctx.db.pushes[0][2] == "warning"
-
-
-async def test_a_past_tense_salvo_tally_is_not_a_launch():
-    ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(MONIT, "Знову відпрацювали 2 установки С-400.", T0)
-    assert ctx.push.sent == []
-
-
-async def test_live_firing_is_still_a_launch():
-    ctx = make_ctx()
-    await ctx.handle_message(WAR, "По Київщині відпрацювання С-400 з Брянщини.", T0)
-    assert ctx.push.sent == ["По Київщині відпрацювання С-400 з Брянщини."]
-    ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(MONIT, "Вихід С-400 з Брянська.", T0)
-    assert ctx.db.pushes[0][2] == "warning"
-
-
-async def test_a_past_tense_salvo_recap_is_not_a_launch():
-    ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(MONIT, "Знову відпрацювали 2 установки С-400.", T0)
-    assert ctx.push.sent == []
-    assert ctx.db.pushes == []
 
 
 async def test_live_s400_firing_on_war_monitor_still_alerts():
@@ -637,7 +479,7 @@ async def test_live_s400_firing_on_war_monitor_still_alerts():
     assert ctx.push.sent == ["По Київщині відпрацювання С-400 з Брянщини."]
 
 
-TRACKED_TARGETS_ON_MONIT0RING = (
+TRACKED_TARGETS = (
     "Є ціль, центр!",
     "Лишається остання ціль, на Оболонь/Трою.",
     "Збиття цілі.",
@@ -647,28 +489,28 @@ TRACKED_TARGETS_ON_MONIT0RING = (
 )
 
 
-async def test_a_bare_target_on_m0nitoring_needs_a_ballistic_window():
-    for text in TRACKED_TARGETS_ON_MONIT0RING:
+async def test_a_bare_target_needs_a_ballistic_window():
+    for text in TRACKED_TARGETS:
         ctx = make_ctx(push_warnings=True)
-        await ctx.handle_message(MONIT, "Герань-5 в бік Київщини.", T0)
-        await ctx.handle_message(MONIT, text, T0 + timedelta(minutes=2))
+        await ctx.handle_message(ROCKETS, "Герань-5 в бік Київщини.", T0)
+        await ctx.handle_message(ROCKETS, text, T0 + timedelta(minutes=2))
         assert ctx.push.sent == [], text
         assert ctx.db.pushes == [], text
 
 
-async def test_a_bare_target_on_m0nitoring_rides_a_ballistic_window():
+async def test_a_bare_target_rides_a_ballistic_window():
     ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(MONIT, "Загроза балістики з Брянська.", T0)
+    await ctx.handle_message(ROCKETS, "Загроза балістики з Брянська.", T0)
     ctx.push.sent.clear()
-    await ctx.handle_message(MONIT, "Ще ціль на Бориспіль.",
+    await ctx.handle_message(ROCKETS, "Ще ціль на Бориспіль.",
                              T0 + timedelta(minutes=2))
     assert ctx.push.sent == ["Ще ціль на Бориспіль."]
     assert ctx.db.pushes[-1] == (
-        MONIT, "ballistic", "inbound", "Ще ціль на Бориспіль.", True,
+        ROCKETS, "ballistic", "inbound", "Ще ціль на Бориспіль.", True,
     )
 
 
-NOT_A_TARGET_ON_MONIT0RING = (
+PROSE_TARGETS = (
     "Робота наших систем Patriot по ворожим цілям 2 липня 2026.",
     "За попередніми даними - повітряні цілі знищені.",
     "Щонайменше 3 ракети збито Петріотом.",
@@ -678,65 +520,56 @@ NOT_A_TARGET_ON_MONIT0RING = (
 )
 
 
-async def test_m0nitoring_prose_targets_are_not_launches():
-    for text in NOT_A_TARGET_ON_MONIT0RING:
+async def test_prose_targets_are_not_launches():
+    for text in PROSE_TARGETS:
         ctx = make_ctx(push_warnings=True)
-        await ctx.handle_message(MONIT, text, T0)
+        await ctx.handle_message(ROCKETS, text, T0)
         assert ctx.push.sent == [], text
         assert ctx.db.pushes == [], text
 
 
 async def test_a_run_in_over_the_city_is_a_drone_track():
     ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(MONIT, "Загроза балістики з Курська.", T0)
+    await ctx.handle_message(ROCKETS, "Загроза балістики з Курська.", T0)
     ctx.push.sent.clear()
-    await ctx.handle_message(MONIT, "Заходить на правий берег Києва.",
+    await ctx.handle_message(ROCKETS, "Заходить на правий берег Києва.",
                              T0 + timedelta(minutes=2))
     assert ctx.push.sent == []
     assert ctx.db.pushes == [
-        (MONIT, "ballistic", "warning", "Загроза балістики з Курська.", True),
+        (ROCKETS, "ballistic", "warning", "Загроза балістики з Курська.", True),
     ]
 
 
 async def test_a_run_in_closes_the_ballistic_window_behind_it():
     ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(MONIT, "Загроза балістики з Курська.", T0)
-    await ctx.handle_message(MONIT, "Заходить в Київ по Дніпру.",
+    await ctx.handle_message(ROCKETS, "Загроза балістики з Курська.", T0)
+    await ctx.handle_message(ROCKETS, "Заходить в Київ по Дніпру.",
                              T0 + timedelta(minutes=1))
     ctx.push.sent.clear()
-    await ctx.handle_message(NEBO, "Підлітає", T0 + timedelta(minutes=4))
+    await ctx.handle_message(ROCKETS, "Підлітає", T0 + timedelta(minutes=4))
     assert ctx.push.sent == []
 
 
 async def test_a_western_bearing_is_not_a_run_in():
     ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Балістика на Київ", T0)
-    ctx.push.sent.clear()
-    await ctx.handle_message(NEBO, "Ще цілі із заходу", T0 + timedelta(minutes=4))
-    assert ctx.push.sent == ["Ще цілі із заходу"]
+    await ctx.handle_message(ROCKETS, "Ще цілі із заходу", T0)
+    assert not ctx.sky.other_live(T0)
 
 
 async def test_a_forecast_for_the_night_is_a_warning_not_a_siren():
     ctx = make_ctx(push_warnings=True)
     await ctx.handle_message(
-        MONIT,
+        ROCKETS,
         "Сьогодні вночі останні 24 години на балістику від «вагомого» джерела.",
         T0,
     )
     assert ctx.db.pushes[0][2] == "warning"
 
 
-async def test_a_strike_in_progress_outranks_the_hours_it_mentions():
-    ctx = make_ctx()
-    await ctx.handle_message(
-        NEBO, "Криють балістикою. Я вас попереджав про 72 години.", T0)
-    assert ctx.db.pushes[0][2] == "inbound"
-
-
 async def test_a_bare_weapon_name_stays_a_siren():
     for text in ("Ще Циркони", "Балістика !!!", "Циркон", "Балістика + Циркони"):
         ctx = make_ctx()
-        await ctx.handle_message(NEBO, text, T0)
+        await ctx.handle_message(ROCKETS, text, T0)
         assert ctx.push.sent == [text], text
         assert ctx.db.pushes[0][2] == "inbound", text
 
@@ -745,39 +578,39 @@ async def test_an_approach_narration_is_a_drone_track():
     for text in ("Перший наближається до Вишгорода.", "Курс на Бортничі",
                  "Другий повторює курс попереднього"):
         ctx = make_ctx(push_warnings=True)
-        await ctx.handle_message(NEBO, "Загроза балістики з Курська", T0)
+        await ctx.handle_message(ROCKETS, "Загроза балістики з Курська", T0)
         ctx.push.sent.clear()
-        await ctx.handle_message(MONIT, text, T0 + timedelta(minutes=2))
+        await ctx.handle_message(ROCKETS, text, T0 + timedelta(minutes=2))
         assert ctx.push.sent == [], text
 
 
 async def test_a_salvo_closing_in_is_still_ballistic():
     ctx = make_ctx()
     await ctx.handle_message(
-        MONIT, "Повторні залпи балістики та цирконів на Київ, перші наближаються.", T0)
+        ROCKETS, "Повторні залпи балістики та цирконів на Київ, перші наближаються.", T0)
     assert ctx.db.pushes[0][2] == "inbound"
 
 
 async def test_a_target_passing_another_region_names_no_kyiv_and_stays_silent():
     ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Балістика на Київ", T0)
+    await ctx.handle_message(ROCKETS, "Балістика на Київ", T0)
     ctx.push.sent.clear()
-    await ctx.handle_message(NEBO, "Ще ціль повз Чернігівщину",
+    await ctx.handle_message(ROCKETS, "Ще ціль повз Чернігівщину",
                              T0 + timedelta(minutes=4))
     assert ctx.push.sent == []
 
 
 async def test_a_launch_noun_arms_but_the_verb_does_not():
     ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Балістика на Київ", T0)
+    await ctx.handle_message(ROCKETS, "Балістика на Київ", T0)
     ctx.push.sent.clear()
-    await ctx.handle_message(NEBO, "Ще пуски з Брянська", T0 + timedelta(minutes=4))
+    await ctx.handle_message(ROCKETS, "Ще пуски з Брянська", T0 + timedelta(minutes=4))
     assert ctx.push.sent == ["Ще пуски з Брянська"]
     ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Балістика на Київ", T0)
+    await ctx.handle_message(ROCKETS, "Балістика на Київ", T0)
     ctx.push.sent.clear()
     await ctx.handle_message(
-        MONIT, "МакДональдс на Петра Григоренкa, правда що в паркінг не пускали?",
+        ROCKETS, "МакДональдс на Петра Григоренкa, правда що в паркінг не пускали?",
         T0 + timedelta(minutes=4))
     assert ctx.push.sent == []
 
@@ -785,7 +618,7 @@ async def test_a_launch_noun_arms_but_the_verb_does_not():
 async def test_a_timed_forecast_is_a_warning_not_a_siren():
     ctx = make_ctx(push_warnings=True)
     await ctx.handle_message(
-        MONIT,
+        ROCKETS,
         "Де-факто атака вже розпочата, реактивні дрони атакують Київщину, "
         "після 00:10 полетить балістика.",
         T0,
@@ -796,7 +629,7 @@ async def test_a_timed_forecast_is_a_warning_not_a_siren():
 async def test_a_weapon_that_has_flown_stays_a_siren():
     for text in ("Балістика полетіла", "Полетіли 2 балістики з Брянська"):
         ctx = make_ctx()
-        await ctx.handle_message(NEBO, text, T0)
+        await ctx.handle_message(ROCKETS, text, T0)
         assert ctx.db.pushes[0][2] == "inbound", text
 
 
@@ -828,18 +661,18 @@ ABSENT_THREAT = (
 async def test_an_absent_threat_is_an_all_clear_not_a_warning():
     for text in ABSENT_THREAT:
         ctx = make_ctx(push_warnings=True)
-        await ctx.handle_message(MONIT, "Загроза балістики з Курська.", T0)
-        await ctx.handle_message(MONIT, text, T0 + timedelta(minutes=21))
+        await ctx.handle_message(ROCKETS, "Загроза балістики з Курська.", T0)
+        await ctx.handle_message(ROCKETS, text, T0 + timedelta(minutes=21))
         assert ctx.push.cleared == [text], text
         assert [p[2] for p in ctx.db.pushes] == ["warning", "clear"], text
 
 
 async def test_an_absent_threat_does_not_arm_the_bare_window():
     ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(MONIT, "Загроза балістики з Курська.", T0)
-    await ctx.handle_message(MONIT, ABSENT_THREAT[0], T0 + timedelta(minutes=21))
+    await ctx.handle_message(ROCKETS, "Загроза балістики з Курська.", T0)
+    await ctx.handle_message(ROCKETS, ABSENT_THREAT[0], T0 + timedelta(minutes=21))
     await ctx.handle_message(
-        NEBO, "З Черкащини ще 2 летять, ймовірно через них досі тримають тривогу",
+        ROCKETS, "З Черкащини ще 2 летять, ймовірно через них досі тримають тривогу",
         T0 + timedelta(minutes=32))
     assert ctx.push.sent == ["Загроза балістики з Курська."]
 
@@ -852,7 +685,7 @@ async def test_nothing_observed_is_not_a_target():
         "Ворожі цілі в області не спостерігаються.",
     ):
         ctx = make_ctx(push_warnings=True)
-        await ctx.handle_message(MONIT, text, T0)
+        await ctx.handle_message(ROCKETS, text, T0)
         assert ctx.push.sent == [], text
         assert ctx.db.pushes == [], text
 
@@ -866,9 +699,9 @@ async def test_a_bare_target_that_names_no_kyiv_stays_silent_even_in_context():
         "Ще пуски",
     ):
         ctx = make_ctx()
-        await ctx.handle_message(NEBO, "Балістика на Київ", T0)
+        await ctx.handle_message(ROCKETS, "Балістика на Київ", T0)
         ctx.push.sent.clear()
-        await ctx.handle_message(NEBO, text, T0 + timedelta(minutes=4))
+        await ctx.handle_message(ROCKETS, text, T0 + timedelta(minutes=4))
         assert ctx.push.sent == [], text
 
 
@@ -883,30 +716,24 @@ async def test_a_bare_target_over_kyiv_rides_the_context():
         "Підлітають до Борисполя",
     ):
         ctx = make_ctx()
-        await ctx.handle_message(NEBO, "Балістика на Київ", T0)
+        await ctx.handle_message(ROCKETS, "Балістика на Київ", T0)
         ctx.push.sent.clear()
-        await ctx.handle_message(NEBO, text, T0 + timedelta(minutes=4))
+        await ctx.handle_message(ROCKETS, text, T0 + timedelta(minutes=4))
         assert ctx.push.sent == [text], text
 
 
 async def test_declined_suburb_names_count_as_kyiv():
     ctx = make_ctx()
-    await ctx.handle_message(NEBO, "Балістика на Київ", T0)
+    await ctx.handle_message(ROCKETS, "Балістика на Київ", T0)
     ctx.push.sent.clear()
-    await ctx.handle_message(MONIT, "Ще 2 ракети по Борисполю.",
+    await ctx.handle_message(ROCKETS, "Ще 2 ракети по Борисполю.",
                              T0 + timedelta(minutes=3))
     assert ctx.db.pushes[-1][2:5] == ("inbound", "Ще 2 ракети по Борисполю.", True)
     for text in ("Дрон біля Ірпеня.", "Бандеролі в бік Обухова.",
                  "Шахед над Голосієвом", "Реактивний над Харківським масивом"):
         ctx = make_ctx()
-        await ctx.handle_message(MONIT, text, T0)
+        await ctx.handle_message(ROCKETS, text, T0)
         assert ctx.sky.other_live(T0), text
-
-
-async def test_a_river_bank_places_a_bare_target_but_does_not_lift_the_siren_demote():
-    ctx = make_ctx(push_warnings=True)
-    await ctx.handle_message(MONIT, "КН-23 падають на правий берег!", T0)
-    assert ctx.db.pushes[0][2] == "warning"
 
 
 async def test_kpszsu_missile_on_kyiv_is_a_launch():
@@ -1098,8 +925,8 @@ async def test_talk_of_the_remaining_stock_is_not_a_launch():
                   "орієнтовно 12 Іскандерів у запасі в Брянську."),
         (ROCKETS, "Ворог вистрілив всі Циркони, лишається 12 Іскандерів у Брянську."),
         (ROCKETS, "Весь запас балістики відстріляли."),
-        (NEBO, "2-4 Цирконів. 6 С-400.  Іскандери в запасі тримають."),
-        (NEBO, "По нашому регіону кинули близько 10 балістичних ракет, "
+        (ROCKETS, "2-4 Цирконів. 6 С-400.  Іскандери в запасі тримають."),
+        (ROCKETS, "По нашому регіону кинули близько 10 балістичних ракет, "
                "ви самі розумієте - це не весь запас."),
     ):
         ctx = make_ctx(push_warnings=True)
@@ -1123,7 +950,7 @@ async def test_a_night_named_ahead_is_a_forecast_warning_that_opens_no_window():
         ctx = make_ctx(push_warnings=True)
         await ctx.handle_message(ROCKETS, text, T0)
         assert [p[2] for p in ctx.db.pushes] == ["warning"], text
-        await ctx.handle_message(NEBO, "Підлітає до нас", T0 + timedelta(minutes=4))
+        await ctx.handle_message(ROCKETS, "Підлітає до нас", T0 + timedelta(minutes=4))
         assert ctx.push.sent == [text], text
 
 
@@ -1136,7 +963,7 @@ async def test_a_live_call_on_a_named_night_stays_a_siren():
 async def test_a_forecast_for_tonight_is_still_a_warning():
     ctx = make_ctx(push_warnings=True)
     text = "На цю ніч також діє підвищена загроза по балістиці та Цирконах"
-    await ctx.handle_message(NEBO, text, T0)
+    await ctx.handle_message(ROCKETS, text, T0)
     assert ctx.push.sent == [text]
     assert ctx.db.pushes[0][2] == "warning"
 

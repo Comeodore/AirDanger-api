@@ -42,7 +42,7 @@ def make_service(critical_alerts: bool = True) -> tuple[PushService, list[str]]:
         removed.append(token)
 
     config = Config(
-        channels=["kyiv_nebo"], database_url="postgresql://unused",
+        channels=["rocketskyiv"], database_url="postgresql://unused",
         apns_key_p8_b64="", apns_key_id="", apns_team_id="",
         apns_topic="comeodore.airdanger", apns_sandbox=False, api_key=None,
         critical_alerts=critical_alerts, push_cooldown_sec=120,
@@ -287,7 +287,7 @@ async def test_alert_uses_the_alert_pool_and_leaves_the_probe_pool_untouched():
     service, _ = make_service()
     seen = watch_pools(service)
     threat = DetectedThreat(type="ballistic", text="Балістика", severity="inbound")
-    await service.send_detection([device(TOKEN_A)], threat, datetime.now(UTC), source="kyiv_nebo")
+    await service.send_detection([device(TOKEN_A)], threat, datetime.now(UTC), source="rocketskyiv")
     alert_free, probe_free = seen[0]
     assert alert_free == ALERT_CONCURRENCY - 1
     assert probe_free == PROBE_CONCURRENCY
@@ -307,7 +307,7 @@ async def test_saturated_probe_pool_cannot_delay_an_alert():
     threat = DetectedThreat(type="ballistic", text="Балістика", severity="inbound")
     reached = await asyncio.wait_for(
         service.send_detection([device(TOKEN_A), device(TOKEN_B)], threat, datetime.now(UTC),
-                               source="kyiv_nebo"),
+                               source="rocketskyiv"),
         timeout=2,
     )
     assert reached == 2
@@ -326,14 +326,14 @@ async def test_send_detection_is_a_high_priority_time_sensitive_alert():
 
     threat = DetectedThreat(type="ballistic", text="Балістика на Київ", severity="inbound")
     reached = await service.send_detection([device(TOKEN_A)], threat, datetime.now(UTC),
-                                           source="kyiv_nebo")
+                                           source="rocketskyiv")
 
     assert reached == 1
     _token, payload, priority = captured[0]
     assert priority == 10
     assert payload["aps"]["interruption-level"] == "time-sensitive"
     assert payload["aps"]["alert"]["title"] == "Балістика на Київ"
-    assert payload["source"] == "kyiv_nebo"
+    assert payload["source"] == "rocketskyiv"
 
 
 async def test_warning_skips_devices_that_muted_warnings():

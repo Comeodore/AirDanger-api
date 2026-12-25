@@ -36,11 +36,6 @@ BALLISTIC_WORDS = [
 ]
 
 
-TARGET_WORDS = [
-    r"\bціл(ь|і|ей|ям|ями)\b",
-]
-
-
 MISSILE_ON_KYIV = [
     r"\bракет\w*[^\n]{0,60}\b(?:на|до|(?:у|в)\s+напрямку|курс(?:ом)?\s+на|через)\s+(?:київ(?!щині)|києв|столиц)\w*",
     r"^\W*київ\w*\s*[-–—]?\s*(?:в\s+укриття\s*[-–—]?\s*)?ракет\w*",
@@ -84,13 +79,6 @@ CRUISE_GROUP = [
 
 
 FAST_WORDS = [w for w in BALLISTIC_WORDS if "іскандер" not in w]
-
-
-RECON_WORDS = [
-    r"\bманевру\w+",
-    r"\bрозвіду\w+",
-    r"\bшука(?:ють|є|ти|ючи)\w*",
-]
 
 
 DRONE_TRACK_WORDS = [
@@ -440,8 +428,6 @@ class DangerService:
         self._fast = matcher.compile_patterns(FAST_WORDS)
         self._cruise_route = matcher.compile_patterns(CRUISE_ROUTE)
         self._our_sky = matcher.compile_patterns(OUR_SKY)
-        self._target_words = matcher.compile_patterns(TARGET_WORDS)
-        self._recon = matcher.compile_patterns(RECON_WORDS)
         self._drone_track = matcher.compile_patterns(DRONE_TRACK_WORDS)
         self._siren_local = matcher.compile_patterns(SIREN_LOCAL)
         self._drone_words = matcher.compile_patterns(DRONE_WORDS)
@@ -678,13 +664,6 @@ class DangerService:
         if profile.allow_bare_target and self._matcher.match_first(
             self._inbound_markers, text
         ):
-            if (
-                profile.target_is_ballistic
-                and self._matcher.match_first(self._target_words, text)
-                and not self._matcher.match_first(self._recon, text)
-                and not geo.elsewhere_target(text)
-            ):
-                return self._ballistic_hit(text, self.bare_severity(text))
             if self._matcher.match_first(self._drone_track, text):
                 return Evaluation(other_weapon=not geo.elsewhere_target(text))
             return Evaluation(bare_target=self.toward_kyiv(text))

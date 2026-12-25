@@ -72,7 +72,7 @@ def make_rows(count: int = 2) -> list[dict]:
     return [
         {
             "id": count - i,
-            "channel": "kyiv_nebo" if i % 2 == 0 else "war_monitor",
+            "channel": "rocketskyiv" if i % 2 == 0 else "war_monitor",
             "type": "ballistic",
             "severity": "inbound" if i % 2 == 0 else "warning",
             "text": f"Балістика на Київ {i}",
@@ -91,7 +91,7 @@ async def test_alerts_returns_recent_pushes():
     assert len(alerts) == 2
     assert alerts[0] == {
         "id": 2,
-        "channel": "kyiv_nebo",
+        "channel": "rocketskyiv",
         "type": "ballistic",
         "severity": "inbound",
         "text": "Балістика на Київ 0",

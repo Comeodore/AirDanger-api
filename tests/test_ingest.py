@@ -7,11 +7,11 @@ import pytest
 from app.config import Config
 from app.ingest import Ingest, parse_messages, strip_html
 
-CHANNEL = "kyiv_nebo"
+CHANNEL = "rocketskyiv"
 
 SAMPLE = """
 <div class="tgme_widget_message_wrap">
- <div class="tgme_widget_message" data-post="kyiv_nebo/101">
+ <div class="tgme_widget_message" data-post="rocketskyiv/101">
   <div class="tgme_widget_message_text js-message_text" dir="auto">
    🔴 Балістика на <a href="/x">Київ</a>!<br/><br/>Прямуйте в укриття &amp; чекайте
   </div>
@@ -19,13 +19,13 @@ SAMPLE = """
  </div>
 </div>
 <div class="tgme_widget_message_wrap">
- <div class="tgme_widget_message" data-post="kyiv_nebo/102">
+ <div class="tgme_widget_message" data-post="rocketskyiv/102">
   <a class="tgme_widget_message_photo_wrap" href="x"></a>
   <time datetime="2026-08-01T19:02:00+00:00">19:02</time>
  </div>
 </div>
 <div class="tgme_widget_message_wrap">
- <div class="tgme_widget_message" data-post="kyiv_nebo/103">
+ <div class="tgme_widget_message" data-post="rocketskyiv/103">
   <div class="tgme_widget_message_text js-message_text" dir="auto">Відбій!</div>
   <time datetime="2026-08-01T19:30:00+00:00">19:30</time>
  </div>
@@ -51,7 +51,7 @@ def make_config(**overrides) -> Config:
 def page(rows: list[tuple[int, str]], fresh: bool = True) -> str:
     when = datetime.now(UTC) if fresh else datetime.now(UTC) - timedelta(hours=1)
     return "".join(
-        f'<div class="tgme_widget_message" data-post="kyiv_nebo/{msg_id}">'
+        f'<div class="tgme_widget_message" data-post="rocketskyiv/{msg_id}">'
         f'<div class="tgme_widget_message_text js-message_text">{text}</div>'
         f'<time datetime="{when.isoformat()}"></time></div>'
         for msg_id, text in rows

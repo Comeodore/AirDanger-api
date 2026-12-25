@@ -76,11 +76,11 @@ async def test_delete_device(db):
 async def test_recent_pushes_newest_first_with_limit(db):
     now = datetime.now(UTC)
     for i in range(3):
-        await db.insert_push("kyiv_nebo", "ballistic", "inbound", f"Ціль {i}",
+        await db.insert_push("rocketskyiv", "ballistic", "inbound", f"Ціль {i}",
                              now - timedelta(minutes=i))
-    await db.insert_push("kyiv_nebo", "ballistic", "inbound", "Тиха ціль",
+    await db.insert_push("rocketskyiv", "ballistic", "inbound", "Тиха ціль",
                          now - timedelta(seconds=30), pushed=False)
-    await db.insert_push("kyiv_nebo", "ballistic", "inbound", "Стара ціль",
+    await db.insert_push("rocketskyiv", "ballistic", "inbound", "Стара ціль",
                          now - timedelta(hours=25))
 
     rows = await db.recent_pushes(10)
@@ -96,7 +96,7 @@ async def test_recent_pushes_newest_first_with_limit(db):
 async def test_recent_pushes_before_cursor_continues_without_gaps(db):
     now = datetime.now(UTC)
     for i in range(5):
-        await db.insert_push("kyiv_nebo", "ballistic", "inbound", f"Ціль {i}",
+        await db.insert_push("rocketskyiv", "ballistic", "inbound", f"Ціль {i}",
                              now - timedelta(minutes=i))
 
     first = await db.recent_pushes(2)
@@ -107,25 +107,25 @@ async def test_recent_pushes_before_cursor_continues_without_gaps(db):
 
 async def test_push_round_trip(db):
     now = datetime.now(UTC)
-    await db.insert_push("kyiv_nebo", "ballistic", "inbound", "Ціль на Київ",
+    await db.insert_push("rocketskyiv", "ballistic", "inbound", "Ціль на Київ",
                          now - timedelta(minutes=5))
-    await db.insert_push("kyiv_nebo", "irbm", "warning", "Загроза МБР",
+    await db.insert_push("rocketskyiv", "irbm", "warning", "Загроза МБР",
                          now - timedelta(minutes=1))
-    await db.insert_push("kyiv_nebo", "ballistic", "inbound", "Тиха ціль",
+    await db.insert_push("rocketskyiv", "ballistic", "inbound", "Тиха ціль",
                          now - timedelta(seconds=30), pushed=False)
 
     rows = await db.pushes_since(now - timedelta(minutes=2))
     assert [r["type"] for r in rows] == ["irbm"]
-    assert rows[0]["channel"] == "kyiv_nebo"
+    assert rows[0]["channel"] == "rocketskyiv"
 
     all_rows = await db.pushes_since(now - timedelta(hours=1))
     assert [r["text"] for r in all_rows] == ["Ціль на Київ", "Загроза МБР"]
 
 async def test_all_clear_rows_feed_but_do_not_seed_ledger(db):
     now = datetime.now(UTC)
-    await db.insert_push("kyiv_nebo", "ballistic", "inbound", "Ціль на Київ",
+    await db.insert_push("rocketskyiv", "ballistic", "inbound", "Ціль на Київ",
                          now - timedelta(minutes=10))
-    await db.insert_push("kyiv_nebo", "all_clear", "clear", "Відбій",
+    await db.insert_push("rocketskyiv", "all_clear", "clear", "Відбій",
                          now - timedelta(minutes=5))
 
     assert [r["type"] for r in await db.recent_pushes(10)] == ["all_clear", "ballistic"]
@@ -136,11 +136,11 @@ async def test_last_pushed_threat_and_clear(db):
     assert await db.last_pushed_threat() is None
     assert await db.last_pushed_clear() is None
 
-    await db.insert_push("kyiv_nebo", "ballistic", "inbound", "Ціль на Київ",
+    await db.insert_push("rocketskyiv", "ballistic", "inbound", "Ціль на Київ",
                          now - timedelta(minutes=10))
-    await db.insert_push("kyiv_nebo", "ballistic", "inbound", "Тиха ціль",
+    await db.insert_push("rocketskyiv", "ballistic", "inbound", "Тиха ціль",
                          now - timedelta(minutes=2), pushed=False)
-    await db.insert_push("kyiv_nebo", "all_clear", "clear", "Відбій",
+    await db.insert_push("rocketskyiv", "all_clear", "clear", "Відбій",
                          now - timedelta(minutes=5))
 
     threat_at = await db.last_pushed_threat()

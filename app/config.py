@@ -4,7 +4,7 @@ import tempfile
 from dataclasses import dataclass, field
 
 
-DEFAULT_CHANNELS = ["kyiv_nebo", "war_monitor"]
+DEFAULT_CHANNELS = ["rocketskyiv", "war_monitor", "kpszsu"]
 
 
 def _bool(name: str, default: bool = False) -> bool:

@@ -10,16 +10,16 @@ DEVICE = {"token": "aa" * 32, "warnings": True, "sound": "pulse.caf",
           "critical": True, "critical_volume": 0.5}
 
 SCRIPT = [
-    ("kyiv_nebo", "Балістика на Київ", 0),
-    ("kyiv_nebo", "Ще Циркон на Київ", 10),
-    ("kyiv_nebo", "Відбій", 300),
-    ("kyiv_nebo", "Відбій", 360),
-    ("kyiv_nebo", "Загроза балістики з Курська", 600),
-    ("kyiv_nebo", "Балістика на Київ", 660),
-    ("kyiv_nebo", "Шахеди, курсом на Оболонь!", 700),
-    ("kyiv_nebo", "Відбій", 3 * 3600),
-    ("kyiv_nebo", "Швидкісна ціль на Київ!", 3 * 3600 + 60),
-    ("kyiv_nebo", "Відбій", 4 * 3600 + 11 * 60),
+    ("rocketskyiv", "Балістика на Київ", 0),
+    ("rocketskyiv", "Ще Циркон на Київ", 10),
+    ("rocketskyiv", "Відбій", 300),
+    ("rocketskyiv", "Відбій", 360),
+    ("rocketskyiv", "Загроза балістики з Курська", 600),
+    ("rocketskyiv", "Балістика на Київ", 660),
+    ("rocketskyiv", "Шахеди, курсом на Оболонь!", 700),
+    ("rocketskyiv", "Відбій", 3 * 3600),
+    ("rocketskyiv", "Швидкісна ціль на Київ!", 3 * 3600 + 60),
+    ("rocketskyiv", "Відбій", 4 * 3600 + 11 * 60),
 ]
 
 DANGER = DangerService()
@@ -56,7 +56,7 @@ async def test_brain_makes_the_same_calls_as_the_server():
 
 def test_critical_device_gets_a_critical_payload():
     brain = Brain(DANGER)
-    result = brain.handle({"channel": "kyiv_nebo", "text": "Балістика на Київ",
+    result = brain.handle({"channel": "rocketskyiv", "text": "Балістика на Київ",
                            "ts": T0.isoformat()}, now=T0, devices=[DEVICE])
     [batch] = result["send"]
     assert batch["tokens"] == [DEVICE["token"]]
@@ -66,11 +66,11 @@ def test_critical_device_gets_a_critical_payload():
 
 
 def test_a_post_is_read_from_its_page_block():
-    block = ('<div class="tgme_widget_message" data-post="kyiv_nebo/123">'
+    block = ('<div class="tgme_widget_message" data-post="rocketskyiv/123">'
              '<div class="tgme_widget_message_text js-message_text" dir="auto">'
              'Балістика на Київ</div>'
              '<time datetime="2026-08-01T12:00:00+00:00"></time></div>')
-    result = Brain(DANGER).handle({"channel": "kyiv_nebo", "html": block},
+    result = Brain(DANGER).handle({"channel": "rocketskyiv", "html": block},
                                   now=T0 + timedelta(seconds=5), devices=[])
     assert result["outcome"] == "alert"
     assert result["text"] == "Балістика на Київ"
@@ -78,22 +78,22 @@ def test_a_post_is_read_from_its_page_block():
 
 
 def test_a_block_without_text_is_skipped():
-    block = '<div class="tgme_widget_message" data-post="kyiv_nebo/124"></div>'
-    result = Brain(DANGER).handle({"channel": "kyiv_nebo", "html": block},
+    block = '<div class="tgme_widget_message" data-post="rocketskyiv/124"></div>'
+    result = Brain(DANGER).handle({"channel": "rocketskyiv", "html": block},
                                   now=T0, devices=[])
     assert result == {"outcome": NO_TEXT}
 
 
 def test_an_old_post_is_not_decided():
     brain = Brain(DANGER)
-    result = brain.handle({"channel": "kyiv_nebo", "text": "Балістика на Київ",
+    result = brain.handle({"channel": "rocketskyiv", "text": "Балістика на Київ",
                            "ts": T0.isoformat()}, now=T0 + timedelta(minutes=6), devices=[])
     assert result["outcome"] == STALE
     assert brain.state() == Brain(DANGER).state()
 
 
 def test_a_reply_carries_the_state_to_keep_once_the_push_is_delivered():
-    request = {"state": {}, "post": {"channel": "kyiv_nebo", "text": "Балістика на Київ",
+    request = {"state": {}, "post": {"channel": "rocketskyiv", "text": "Балістика на Київ",
                                      "ts": T0.isoformat()},
                "now": T0.isoformat(), "devices": [DEVICE]}
     reply = json.loads(json.dumps(process_request(DANGER, request)))
@@ -110,7 +110,7 @@ def test_a_reply_carries_the_state_to_keep_once_the_push_is_delivered():
 
 
 def test_an_undelivered_push_leaves_the_cooldown_untouched():
-    request = {"state": {}, "post": {"channel": "kyiv_nebo", "text": "Балістика на Київ",
+    request = {"state": {}, "post": {"channel": "rocketskyiv", "text": "Балістика на Київ",
                                      "ts": T0.isoformat()},
                "now": T0.isoformat(), "devices": [DEVICE]}
     reply = process_request(DANGER, request)
@@ -121,7 +121,7 @@ def test_an_undelivered_push_leaves_the_cooldown_untouched():
 
 
 def test_a_dry_run_commits_as_if_delivered():
-    request = {"state": {}, "post": {"channel": "kyiv_nebo", "text": "Балістика на Київ",
+    request = {"state": {}, "post": {"channel": "rocketskyiv", "text": "Балістика на Київ",
                                      "ts": T0.isoformat()},
                "now": T0.isoformat(), "devices": [], "assume_delivered": True}
     reply = process_request(DANGER, request)
@@ -130,7 +130,7 @@ def test_a_dry_run_commits_as_if_delivered():
 
 
 def test_no_committed_state_without_a_push():
-    request = {"state": {}, "post": {"channel": "kyiv_nebo", "text": "Шахеди на Київ",
+    request = {"state": {}, "post": {"channel": "rocketskyiv", "text": "Шахеди на Київ",
                                      "ts": T0.isoformat()},
                "now": T0.isoformat(), "devices": [DEVICE]}
     assert "committed_state" not in process_request(DANGER, request)
