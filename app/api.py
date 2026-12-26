@@ -1,7 +1,6 @@
 import hmac
 import ipaddress
 import logging
-import math
 import time
 from datetime import datetime
 from typing import Annotated, Literal
@@ -136,25 +135,6 @@ async def update_device(
         body.muted, bool(body.la_start_token), bool(body.la_update_token))
     return {"ok": True}
 
-TEST_PUSH_EVERY_SEC = 20
-
-
-def wait_for_test_push(request: Request, token: str, now: float) -> int:
-    """Seconds this device still has to wait for its next test push; 0 notes this one.
-
-    Kept in memory: one process serves the API, and a restart only forgets a short wait."""
-    state = request.app.state
-    sent: dict[str, float] | None = getattr(state, "test_push_at", None)
-    if sent is None:
-        sent = state.test_push_at = {}
-    for other in [t for t, at in sent.items() if now - at >= TEST_PUSH_EVERY_SEC]:
-        del sent[other]
-    if token in sent:
-        return math.ceil(TEST_PUSH_EVERY_SEC - (now - sent[token]))
-    sent[token] = now
-    return 0
-
-
 @router.post("/devices/{token}/test", status_code=204, response_class=Response,
              dependencies=[Depends(check_api_key)])
 async def send_test_push(
@@ -169,10 +149,6 @@ async def send_test_push(
     device = await ctx.db.device(token)
     if device is None:
         raise HTTPException(status_code=404, detail="unknown device")
-    wait = wait_for_test_push(request, token, time.monotonic())
-    if wait:
-        raise HTTPException(status_code=429, detail="too many test pushes",
-                            headers={"Retry-After": str(wait)})
     outcome = await ctx.push.send_test(device)
     if outcome.ok:
         logger.info("test push to %s… accepted by APNs", token[:8])

@@ -1,12 +1,10 @@
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
-import time
-
 import httpx
 from fastapi import FastAPI
 
-from app.api import TEST_PUSH_EVERY_SEC, router
+from app.api import router
 from app.push import SendOutcome
 
 T0 = datetime(2026, 8, 1, 12, 0, tzinfo=UTC)
@@ -374,23 +372,13 @@ async def test_a_test_push_for_an_unregistered_token_is_404_and_sends_nothing():
     assert app.state.ctx.push.tested == []
 
 
-async def test_a_second_test_push_within_twenty_seconds_is_429_with_the_wait():
-    token, other = "aa" * 32, "bb" * 32
-    app = make_app([], known_tokens=(token, other))
+async def test_every_press_of_the_test_button_sends_a_push():
+    token = "aa" * 32
+    app = make_app([], known_tokens=(token,))
     async with make_client(app) as client:
-        assert (await client.post(f"/devices/{token}/test")).status_code == 204
-        again = await client.post(f"/devices/{token}/test")
-        assert again.status_code == 429
-        assert 1 <= int(again.headers["retry-after"]) <= TEST_PUSH_EVERY_SEC
-        assert (await client.post(f"/devices/{other}/test")).status_code == 204
-
-        app.state.test_push_at[token] = time.monotonic() - TEST_PUSH_EVERY_SEC + 3.5
-        soon = await client.post(f"/devices/{token}/test")
-        assert (soon.status_code, soon.headers["retry-after"]) == (429, "4")
-
-        app.state.test_push_at[token] = time.monotonic() - TEST_PUSH_EVERY_SEC
-        assert (await client.post(f"/devices/{token}/test")).status_code == 204
-    assert [d["token"] for d in app.state.ctx.push.tested] == [token, other, token]
+        answers = [await client.post(f"/devices/{token}/test") for _ in range(3)]
+    assert [a.status_code for a in answers] == [204, 204, 204]
+    assert [d["token"] for d in app.state.ctx.push.tested] == [token] * 3
 
 
 async def test_a_refused_test_push_is_502_with_the_reason():
