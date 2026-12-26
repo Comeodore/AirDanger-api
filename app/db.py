@@ -106,6 +106,14 @@ class Database:
             la_token,
         )
 
+    async def device(self, token: str) -> dict | None:
+        """One device as a sender needs it, muted or a reviewer's or neither."""
+        row = await self._pool.fetchrow(
+            "SELECT token, warnings, sound, critical, critical_volume "
+            "FROM devices WHERE token = $1", token,
+        )
+        return dict(row) if row else None
+
     async def tokens(self) -> list[dict]:
         """The devices that get pushes: not Apple's review devices, not muted ones."""
         rows = await self._pool.fetch(

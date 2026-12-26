@@ -1,14 +1,15 @@
 import hmac
 import ipaddress
 import logging
+import math
 import time
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
-from .push import SOUND_CHOICES
+from .push import SOUND_CHOICES, UNUSABLE_TOKEN_REASONS
 
 logger = logging.getLogger(__name__)
 
@@ -134,6 +135,53 @@ async def update_device(
         token[:8], body.warnings, body.sound, body.critical, body.critical_volume,
         body.muted, bool(body.la_start_token), bool(body.la_update_token))
     return {"ok": True}
+
+TEST_PUSH_EVERY_SEC = 20
+
+
+def wait_for_test_push(request: Request, token: str, now: float) -> int:
+    """Seconds this device still has to wait for its next test push; 0 notes this one.
+
+    Kept in memory: one process serves the API, and a restart only forgets a short wait."""
+    state = request.app.state
+    sent: dict[str, float] | None = getattr(state, "test_push_at", None)
+    if sent is None:
+        sent = state.test_push_at = {}
+    for other in [t for t, at in sent.items() if now - at >= TEST_PUSH_EVERY_SEC]:
+        del sent[other]
+    if token in sent:
+        return math.ceil(TEST_PUSH_EVERY_SEC - (now - sent[token]))
+    sent[token] = now
+    return 0
+
+
+@router.post("/devices/{token}/test", status_code=204, response_class=Response,
+             dependencies=[Depends(check_api_key)])
+async def send_test_push(
+    token: Annotated[str, Path(min_length=32, max_length=200, pattern=r"^[0-9a-fA-F]+$")],
+    request: Request,
+) -> None:
+    """A real push to this one device, built like a confirmed launch: the app's "send a
+    test notification" button. It goes out to a muted device and to a review device too,
+    and is no alert: nothing reaches the feed, the Live Activity or the detector."""
+    ctx = _ctx(request)
+    token = token.lower()
+    device = await ctx.db.device(token)
+    if device is None:
+        raise HTTPException(status_code=404, detail="unknown device")
+    wait = wait_for_test_push(request, token, time.monotonic())
+    if wait:
+        raise HTTPException(status_code=429, detail="too many test pushes",
+                            headers={"Retry-After": str(wait)})
+    outcome = await ctx.push.send_test(device)
+    if outcome.ok:
+        logger.info("test push to %s… accepted by APNs", token[:8])
+        return
+    logger.warning("test push to %s… not sent: %s", token[:8], outcome.reason or "no answer")
+    if outcome.reason in UNUSABLE_TOKEN_REASONS:
+        raise HTTPException(status_code=410, detail=outcome.reason)
+    raise HTTPException(status_code=502, detail=outcome.reason or "APNs unreachable")
+
 
 @router.get("/alerts", dependencies=[Depends(check_api_key)])
 async def alerts(

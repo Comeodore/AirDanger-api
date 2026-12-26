@@ -2,7 +2,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
 from aioapns import APNs, NotificationRequest, PushType
 from aioapns.common import DynamicBoundedSemaphore
@@ -18,6 +18,7 @@ from .payloads import (
     SOUND_CHOICES,
     TYPE_NAMES_UK,
     WARNING_TTL_SEC,
+    Batch,
     all_clear_batch,
     detection_batches,
     first_sentence,
@@ -76,6 +77,22 @@ LA_TTL_SEC = 300
 LA_END_TTL_SEC = 14400
 LA_STALE_SEC = 1800
 
+# The test push's texts are keys of the app's string catalog (its Ukrainian source
+# strings), so the phone shows them in its own language, or the key itself if it finds
+# none. They must equal `TestPushText` in the app's `Air Danger/NotificationService.swift`
+# byte for byte.
+TEST_TITLE_KEY = "Тестове сповіщення"
+TEST_BODY_KEY_CRITICAL = (
+    "Так виглядатиме сповіщення про підтверджений пуск — воно лунає навіть у "
+    "беззвучному режимі та в «Не турбувати»."
+)
+TEST_BODY_KEY = "Так виглядатиме сповіщення про підтверджений пуск — з гучністю дзвінка."
+
+# One id for every test push: a second one replaces the first on the phone.
+TEST_COLLAPSE_ID = "test"
+
+PUSH_DISABLED = "push disabled"
+
 IDLE_CLOSE_SEC = 600.0
 KEEPALIVE_SEC = 45.0
 PING_PAYLOAD = b"airdangr"
@@ -86,6 +103,27 @@ class SendOutcome:
     token: str
     ok: bool
     reason: str | None = None
+
+
+def batch_for_test_push(device: dict, critical_alerts: bool) -> Batch:
+    """The push of a confirmed launch for one device, with the test texts in its place.
+
+    The sound, the interruption level, the priority and the lifetime are taken from the
+    launch push itself, so the two cannot drift. `test` tells the app this is no alert."""
+    [launch] = detection_batches(
+        [device], DetectedThreat(type="ballistic", text="", severity="inbound"),
+        datetime.now(UTC), None, critical_alerts,
+    )
+    aps = launch.payload["aps"]
+    critical = aps["interruption-level"] == "critical"
+    alert = {
+        "title-loc-key": TEST_TITLE_KEY,
+        "loc-key": TEST_BODY_KEY_CRITICAL if critical else TEST_BODY_KEY,
+    }
+    return Batch(
+        launch.tokens, {"aps": {**aps, "alert": alert}, "test": True},
+        launch.priority, launch.ttl,
+    )
 
 
 class PushService:
@@ -178,6 +216,20 @@ class PushService:
             apns_topic=self._config.apns_topic + LA_TOPIC_SUFFIX,
         )
 
+    async def send_test(self, device: dict) -> SendOutcome:
+        """One test push to one device, whatever its mute switch says."""
+        if self._apns is None:
+            return SendOutcome(device["token"], False, PUSH_DISABLED)
+        batch = batch_for_test_push(device, self._config.critical_alerts)
+        outcome = await self._send_one(
+            device["token"], batch.payload, batch.priority, ttl=batch.ttl,
+            collapse_key=TEST_COLLAPSE_ID,
+        )
+        if outcome.reason == CONFIRMED_DEAD_REASON:
+            logger.info("device %s… removed: %s", outcome.token[:8], outcome.reason)
+            await self._on_dead_token(outcome.token)
+        return outcome
+
     async def token_is_usable(self, token: str) -> bool:
         if self._apns is None:
             return True
@@ -259,6 +311,7 @@ class PushService:
         gate: asyncio.Semaphore | None = None,
         ttl: int | None = None,
         apns_topic: str | None = None,
+        collapse_key: str | None = None,
     ) -> SendOutcome:
         try:
             async with gate or self._semaphore:
@@ -269,6 +322,7 @@ class PushService:
                     priority=priority,
                     time_to_live=ttl,
                     apns_topic=apns_topic,
+                    collapse_key=collapse_key,
                 )
                 response = await self._apns.send_notification(request)
             if not response.is_successful:

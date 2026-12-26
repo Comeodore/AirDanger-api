@@ -307,3 +307,58 @@ async def test_the_edge_stops_seeing_a_device_muted_through_the_api(db):
         assert await edge_tokens(http) == []
         assert (await http.patch(f"/devices/{token}", json={"muted": False})).status_code == 200
         assert await edge_tokens(http) == [token]
+
+
+async def test_one_device_is_found_for_a_test_push_even_muted_or_a_reviewers(db):
+    await db.upsert_device("aa" * 32, sound="pulse.caf", critical=True,
+                           critical_volume=0.4, muted=True)
+    await db.upsert_device("bb" * 32, reviewer=True)
+    assert await db.tokens() == []
+    assert await db.device("aa" * 32) == {
+        "token": "aa" * 32, "warnings": True, "sound": "pulse.caf",
+        "critical": True, "critical_volume": pytest.approx(0.4),
+    }
+    assert (await db.device("bb" * 32))["token"] == "bb" * 32
+    assert await db.device("cc" * 32) is None
+
+
+async def test_the_test_push_endpoint_reaches_a_muted_and_a_review_device_and_stores_nothing(db):
+    from types import SimpleNamespace
+
+    import httpx
+    from fastapi import FastAPI
+
+    from app.api import router
+    from app.push import PushService
+
+    sent: list = []
+
+    class AcceptingAPNs:
+        async def send_notification(self, request):
+            sent.append(request)
+            return SimpleNamespace(is_successful=True, description=None)
+
+    push = PushService(
+        SimpleNamespace(apns_configured=False, critical_alerts=True),
+        on_dead_token=db.delete_device,
+    )
+    push._apns = AcceptingAPNs()
+    app = FastAPI()
+    app.include_router(router)
+    app.state.ctx = SimpleNamespace(config=SimpleNamespace(api_key=None), db=db, push=push)
+    muted, reviewer = "aa" * 32, "bb" * 32
+    await db.upsert_device(muted, critical=True, critical_volume=0.4, muted=True,
+                           la_start_token=LA_START, la_update_token=LA_UPDATE)
+    await db.upsert_device(reviewer, reviewer=True)
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                 base_url="http://test") as http:
+        assert (await http.post(f"/devices/{muted}/test")).status_code == 204
+        assert (await http.post(f"/devices/{reviewer}/test")).status_code == 204
+        assert (await http.post(f"/devices/{'cc' * 32}/test")).status_code == 404
+
+    assert [r.device_token for r in sent] == [muted, reviewer]
+    assert [r.message["aps"]["interruption-level"] for r in sent] == ["critical", "time-sensitive"]
+    assert all(r.message["test"] is True and "ts" not in r.message for r in sent)
+    assert await db.recent_pushes(10) == []
+    assert await db._pool.fetchval("SELECT count(*) FROM devices WHERE muted") == 1

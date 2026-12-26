@@ -1,10 +1,13 @@
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
+import time
+
 import httpx
 from fastapi import FastAPI
 
-from app.api import router
+from app.api import TEST_PUSH_EVERY_SEC, router
+from app.push import SendOutcome
 
 T0 = datetime(2026, 8, 1, 12, 0, tzinfo=UTC)
 
@@ -34,6 +37,12 @@ class FakeDB:
         self.muted.append(muted)
         return token in self.known
 
+    async def device(self, token):
+        if token not in self.known:
+            return None
+        return {"token": token, "warnings": True, "sound": "pulse.caf",
+                "critical": True, "critical_volume": 0.4}
+
     async def add_feedback(self, push_id, token, expected):
         if token not in self.known:
             return "unknown device"
@@ -51,15 +60,29 @@ class FakeDB:
         return "ok"
 
 
+class FakePush:
+    """Answers a test push the way APNs would: accepted, or refused with a reason."""
+
+    def __init__(self, ok: bool = True, reason: str | None = None) -> None:
+        self.ok = ok
+        self.reason = reason
+        self.tested: list[dict] = []
+
+    async def send_test(self, device):
+        self.tested.append(device)
+        return SendOutcome(device["token"], self.ok, self.reason)
+
+
 def make_app(
     rows: list[dict], api_key: str | None = None,
-    known_tokens: tuple[str, ...] = (),
+    known_tokens: tuple[str, ...] = (), push: FakePush | None = None,
 ) -> FastAPI:
     app = FastAPI()
     app.include_router(router)
     app.state.ctx = SimpleNamespace(
         config=SimpleNamespace(api_key=api_key),
         db=FakeDB(rows, known_tokens),
+        push=push or FakePush(),
     )
     return app
 
@@ -327,3 +350,73 @@ async def test_a_waiting_mark_can_be_withdrawn_but_not_one_under_review():
         assert (await client.delete(f"/feedback/2/{token}")).status_code == 409
         assert (await client.delete(f"/feedback/1/{token}")).status_code == 404
     assert db.feedback == {(2, token): "nothing"}
+
+
+async def test_a_test_push_goes_to_the_device_that_asked_and_stores_nothing():
+    token = "Aa" * 32
+    app = make_app(make_rows(), known_tokens=(token.lower(),))
+    async with make_client(app) as client:
+        response = await client.post(f"/devices/{token}/test")
+        feed = (await client.get("/alerts")).json()["alerts"]
+    assert (response.status_code, response.content) == (204, b"")
+    assert app.state.ctx.push.tested == [{
+        "token": token.lower(), "warnings": True, "sound": "pulse.caf",
+        "critical": True, "critical_volume": 0.4,
+    }]
+    assert len(feed) == len(make_rows())
+
+
+async def test_a_test_push_for_an_unregistered_token_is_404_and_sends_nothing():
+    app = make_app([])
+    async with make_client(app) as client:
+        assert (await client.post(f"/devices/{'bb' * 32}/test")).status_code == 404
+        assert (await client.post("/devices/zz/test")).status_code == 422
+    assert app.state.ctx.push.tested == []
+
+
+async def test_a_second_test_push_within_twenty_seconds_is_429_with_the_wait():
+    token, other = "aa" * 32, "bb" * 32
+    app = make_app([], known_tokens=(token, other))
+    async with make_client(app) as client:
+        assert (await client.post(f"/devices/{token}/test")).status_code == 204
+        again = await client.post(f"/devices/{token}/test")
+        assert again.status_code == 429
+        assert 1 <= int(again.headers["retry-after"]) <= TEST_PUSH_EVERY_SEC
+        assert (await client.post(f"/devices/{other}/test")).status_code == 204
+
+        app.state.test_push_at[token] = time.monotonic() - TEST_PUSH_EVERY_SEC + 3.5
+        soon = await client.post(f"/devices/{token}/test")
+        assert (soon.status_code, soon.headers["retry-after"]) == (429, "4")
+
+        app.state.test_push_at[token] = time.monotonic() - TEST_PUSH_EVERY_SEC
+        assert (await client.post(f"/devices/{token}/test")).status_code == 204
+    assert [d["token"] for d in app.state.ctx.push.tested] == [token, other, token]
+
+
+async def test_a_refused_test_push_is_502_with_the_reason():
+    token = "aa" * 32
+    for reason, detail in (("TooManyRequests", "TooManyRequests"),
+                           ("push disabled", "push disabled"), (None, "APNs unreachable")):
+        app = make_app([], known_tokens=(token,), push=FakePush(ok=False, reason=reason))
+        async with make_client(app) as client:
+            response = await client.post(f"/devices/{token}/test")
+        assert (response.status_code, response.json()) == (502, {"detail": detail})
+
+
+async def test_a_test_push_to_a_token_apns_calls_dead_is_410():
+    token = "aa" * 32
+    for reason in ("Unregistered", "BadDeviceToken", "DeviceTokenNotForTopic"):
+        app = make_app([], known_tokens=(token,), push=FakePush(ok=False, reason=reason))
+        async with make_client(app) as client:
+            response = await client.post(f"/devices/{token}/test")
+        assert (response.status_code, response.json()) == (410, {"detail": reason})
+
+
+async def test_a_test_push_requires_the_api_key_when_configured():
+    token = "aa" * 32
+    app = make_app([], api_key="secret", known_tokens=(token,))
+    async with make_client(app) as client:
+        assert (await client.post(f"/devices/{token}/test")).status_code == 401
+        good = await client.post(f"/devices/{token}/test", headers={"X-API-Key": "secret"})
+    assert good.status_code == 204
+    assert len(app.state.ctx.push.tested) == 1

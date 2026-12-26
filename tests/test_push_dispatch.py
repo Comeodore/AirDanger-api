@@ -557,3 +557,95 @@ async def test_all_clear_vibrates_without_sound():
     aps = requests[0].message["aps"]
     assert aps["sound"] == "silent.caf"
     assert aps["interruption-level"] == "time-sensitive"
+
+
+# Pinned copies of the app's strings (`TestPushText` in its NotificationService.swift):
+# the phone looks the test push up by these exact keys.
+TEST_TITLE = "Тестове сповіщення"
+TEST_BODY_CRITICAL = (
+    "Так виглядатиме сповіщення про підтверджений пуск — воно лунає навіть у "
+    "беззвучному режимі та в «Не турбувати»."
+)
+TEST_BODY = "Так виглядатиме сповіщення про підтверджений пуск — з гучністю дзвінка."
+
+
+async def test_a_test_push_is_a_launch_push_with_the_apps_own_texts():
+    service, _ = make_service()
+    requests = watch_requests(service)
+    outcome = await service.send_test(device(TOKEN_A, sound="pulse.caf"))
+    await service.send_detection(
+        [device(TOKEN_A, sound="pulse.caf")],
+        DetectedThreat(type="ballistic", text="Пуск", severity="inbound"), datetime.now(UTC),
+    )
+    test, launch = requests
+    assert outcome == SendOutcome(TOKEN_A, True)
+    assert test.message == {
+        "aps": {
+            "alert": {"title-loc-key": TEST_TITLE, "loc-key": TEST_BODY},
+            "sound": "pulse.caf",
+            "interruption-level": "time-sensitive",
+        },
+        "test": True,
+    }
+    assert (test.device_token, test.collapse_key) == (TOKEN_A, "test")
+    for field in ("push_type", "priority", "time_to_live", "apns_topic"):
+        assert getattr(test, field) == getattr(launch, field)
+    assert (test.push_type, test.priority, test.time_to_live) == (
+        PushType.ALERT, 10, INBOUND_TTL_SEC)
+    assert launch.collapse_key is None
+
+
+async def test_a_test_push_is_critical_at_the_devices_volume_like_its_launch_push():
+    service, _ = make_service()
+    requests = watch_requests(service)
+    phone = device(TOKEN_A, sound="opovishchennia.caf", critical=True, critical_volume=0.4)
+    await service.send_test(phone)
+    await service.send_detection(
+        [phone], DetectedThreat(type="ballistic", text="Пуск", severity="inbound"),
+        datetime.now(UTC),
+    )
+    test, launch = (r.message["aps"] for r in requests)
+    assert test == {
+        "alert": {"title-loc-key": TEST_TITLE, "loc-key": TEST_BODY_CRITICAL},
+        "sound": {"critical": 1, "name": "opovishchennia.caf", "volume": 0.4},
+        "interruption-level": "critical",
+    }
+    assert (test["sound"], test["interruption-level"]) == (
+        launch["sound"], launch["interruption-level"])
+
+
+async def test_a_test_push_reaches_a_muted_device_and_one_with_warnings_off():
+    service, _ = make_service()
+    requests = watch_requests(service)
+    outcome = await service.send_test({**device(TOKEN_A, warnings=False), "muted": True})
+    assert outcome.ok and len(requests) == 1
+
+
+async def test_a_test_push_does_not_promise_a_siren_the_server_has_switched_off():
+    service, _ = make_service(critical_alerts=False)
+    requests = watch_requests(service)
+    await service.send_test(device(TOKEN_A, critical=True, critical_volume=0.4))
+    aps = requests[0].message["aps"]
+    assert aps["alert"]["loc-key"] == TEST_BODY
+    assert (aps["sound"], aps["interruption-level"]) == ("alert.caf", "time-sensitive")
+
+
+async def test_a_refused_test_push_retires_only_a_token_apns_confirms_dead():
+    for reason, gone in (("Unregistered", [TOKEN_A]), ("BadDeviceToken", []),
+                         ("TooManyRequests", [])):
+        service, removed = make_service()
+
+        class RefusingAPNs:
+            async def send_notification(self, request):
+                return SimpleNamespace(is_successful=False, description=reason)
+
+        service._apns = RefusingAPNs()
+        assert await service.send_test(device(TOKEN_A)) == SendOutcome(TOKEN_A, False, reason)
+        assert removed == gone
+
+
+async def test_a_test_push_without_apns_credentials_reports_that_push_is_off():
+    service, removed = make_service()
+    assert await service.send_test(device(TOKEN_A)) == SendOutcome(
+        TOKEN_A, False, "push disabled")
+    assert removed == []
