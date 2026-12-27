@@ -1,0 +1,7 @@
+[Unit]
+Description=Queue AirDanger marks and due retries, settle interrupted ships
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/lib/airdanger-review/review_ops.py enqueue-marks

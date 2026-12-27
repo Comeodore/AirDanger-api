@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch the AirDanger review inbox
+
+[Path]
+PathExistsGlob=/root/airdanger-review/inbox/*.json
+Unit=airdanger-review.service
+
+[Install]
+WantedBy=multi-user.target

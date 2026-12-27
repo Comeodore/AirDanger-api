@@ -1,0 +1,31 @@
+#!/bin/bash
+# Reuses the contentdl worker's token (same subscription); otherwise, or with --paste, asks for one from
+# "claude setup-token". --check only tries the token that is there.
+set -euo pipefail
+ENV=/root/airdanger-review/claude.env
+SHARED=/home/claude/.config/claude-worker/env
+TOKEN='sk-ant-oat01-[A-Za-z0-9_-]{80,}'
+if [ "${1:-}" != "--check" ]; then
+  token=""
+  if [ "${1:-}" != "--paste" ] && id claude >/dev/null 2>&1; then
+    token=$(runuser -u claude -- cat "$SHARED" 2>/dev/null | grep -oEm1 "$TOKEN" || true)
+  fi
+  if [ -z "$token" ]; then
+    read -rsp "Claude token (sk-ant-oat01-…): " token; echo
+    [[ "$token" =~ ^$TOKEN$ ]] || { echo "doesn't look like a token" >&2; exit 1; }
+  fi
+  (umask 077; printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$token" > "$ENV.new")
+  mv "$ENV.new" "$ENV"
+fi
+cd /
+CLAUDE_CODE_OAUTH_TOKEN=$(sed -n 's/^CLAUDE_CODE_OAUTH_TOKEN=//p' "$ENV")
+export CLAUDE_CODE_OAUTH_TOKEN DISABLE_AUTOUPDATER=1
+# An empty home and no terminal: a hook a session left behind could type commands into root's shell.
+home=$(runuser -u adreview -- mktemp -d)
+trap 'runuser -u adreview -- rm -rf "$home"' EXIT
+if echo "Reply with the single word OK" | runuser -u adreview -- env HOME="$home" setsid -w timeout 120 \
+     /usr/local/lib/airdanger-review/claude -p --model claude-opus-5-6 | grep -q OK; then
+  echo "Done: the review agent is logged in."
+else
+  echo "Claude didn't accept the token." >&2; exit 1
+fi

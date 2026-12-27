@@ -1,0 +1,4 @@
+#!/bin/bash
+# Runs as root with the untrusted agent's arguments (sudoers): the "agent" subcommand must stay fixed.
+exec /usr/bin/env -i HOME=/root LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  /usr/bin/python3 -I /usr/local/lib/airdanger-review/review_ops.py agent "$@"
